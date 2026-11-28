@@ -42,6 +42,35 @@ function website_config($i = 'website')
 	}
 }
 
+function website_meta_description()
+{
+	try {
+		$website = website_config('website');
+	} catch (\Throwable $error) {
+		$website = null;
+	}
+
+	$isBlank = function ($value) {
+		$value = trim((string) $value);
+		return $value === '' || $value === '-' || $value === '&nbsp;';
+	};
+
+	$description = data_get($website, 'meta_description');
+	if (!$isBlank($description)) {
+		return trim((string) $description);
+	}
+
+	$about = data_get($website, 'about');
+	if (!$isBlank($about)) {
+		return trim((string) $about);
+	}
+
+	$name = trim((string) data_get($website, 'name')) ?: (string) config('app.name');
+	$subName = trim((string) data_get($website, 'sub_name'));
+
+	return trim($name . ($subName !== '' ? ' - ' . $subName : '') . '. Layanan SMM Panel untuk Instagram, TikTok, YouTube, Facebook, dan platform media sosial lainnya.');
+}
+
 function escape_input($i = '')
 {
 	return htmlspecialchars(strip_tags($i), ENT_QUOTES, 'UTF-8');

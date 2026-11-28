@@ -8,16 +8,16 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta name="title" content="{{ website_config()->name }}">
     <meta name="keywords" content="{{ website_config()->meta_keywords }}" />
-    <meta name="description" content="{{ website_config()->meta_description }}" />
+    <meta name="description" content="{{ website_meta_description() }}" />
     <meta property="og:type" content="website">
     <meta property="og:url" content="{{ url()->current() }}">
     <meta property="og:title" content="{{ website_config()->name }}">
-    <meta property="og:description" content="{{ website_config()->meta_description }}">
+    <meta property="og:description" content="{{ website_meta_description() }}">
     <meta property="og:image" content="{{ config('app.cdn_url') . '/website/' . website_config()->meta_image }}">
     <meta property="twitter:card" content="summary_large_image">
     <meta property="twitter:url" content="{{ url()->current() }}">
     <meta property="twitter:title" content="{{ website_config()->name }}">
-    <meta property="twitter:description" content="{{ website_config()->meta_description }}">
+    <meta property="twitter:description" content="{{ website_meta_description() }}">
     <meta property="twitter:image" content="{{ config('app.cdn_url') . '/website/' . website_config()->meta_image }}">
     @if (!empty($page['props']['seoSchema']))
         <script type="application/ld+json">{!! json_encode($page['props']['seoSchema'], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}</script>

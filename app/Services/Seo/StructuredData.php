@@ -36,14 +36,7 @@ class StructuredData
         $name    = trim((string) data_get($website, 'name')) ?: (string) config('app.name');
         $subName = trim((string) data_get($website, 'sub_name'));
 
-        $description = trim((string) data_get($website, 'meta_description'));
-        $about       = trim((string) data_get($website, 'about'));
-
-        if ($description === '' || $description === '-') {
-            $description = ($about !== '' && $about !== '-')
-                ? $about
-                : trim($name . ($subName !== '' ? ' - ' . $subName : '') . '. Layanan SMM Panel untuk Instagram, TikTok, YouTube, Facebook, dan platform media sosial lainnya.');
-        }
+        $description = website_meta_description();
 
         $url  = $this->baseUrl();
         $logo = data_get($website, 'logo_lg_light');
@@ -251,7 +244,7 @@ class StructuredData
         $schema['mainEntity'] = [
             '@type'          => 'ItemList',
             'name'           => 'Kategori Layanan',
-            'numberOfItems'  => $this->activeServiceCount(),
+            'numberOfItems'  => count($items),
             'itemListElement' => $items,
         ];
 

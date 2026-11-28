@@ -42,9 +42,24 @@ class ServiceController extends Controller
                 ], 429);
             }
             // RateLimiter::hit($rateKey);
-            $orderColumn = $request->input('order.column') === 'category'
-                ? ServiceCategory::select('name')->whereColumn('service_categories.id', 'services.service_category_id')
-                : $request->input('order.column');
+            $allowedOrderColumns = [
+                'id', 'name', 'price', 'original_price', 'min', 'max', 'type',
+                'is_recommended', 'is_best_seller', 'is_refill_support', 'is_cancel_support',
+                'refill_days', 'status', 'service_category_id',
+                'created_at', 'updated_at',
+            ];
+
+            $requestedOrderColumn = $request->input('order.column');
+
+            if ($requestedOrderColumn === 'category') {
+                $orderColumn = ServiceCategory::select('name')
+                    ->whereColumn('service_categories.id', 'services.service_category_id');
+            } elseif (in_array($requestedOrderColumn, $allowedOrderColumns, true)) {
+                $orderColumn = $requestedOrderColumn;
+            } else {
+                $orderColumn = 'id';
+            }
+
             $orderDirection = $request->input('order.direction') === 'asc' ? 'asc' : 'desc';
             $tableItems = Service::with([
                 'serviceCategory',
