@@ -1,13 +1,12 @@
 import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from '@/components/ui/breadcrumb';
-import { cn } from '@/lib/utils';
 import { Link } from '@inertiajs/react';
 import { Fragment } from 'react';
 
-export function AppBreadcrumbs({ breadcrumbs, className }) {
+export function AppBreadcrumbs({ breadcrumbs }) {
     return (
         <>
             {breadcrumbs.length > 0 && (
-                <Breadcrumb className={cn('hidden sm:block', className)}>
+                <Breadcrumb className="hidden sm:block">
                     <BreadcrumbList>
                         {breadcrumbs.map((item, index) => {
                             const isLast = index === breadcrumbs.length - 1;
