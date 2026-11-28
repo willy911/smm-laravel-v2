@@ -20,6 +20,7 @@ use App\Http\Controllers\Controller;
 use App\Models\User\UserActivityLog;
 use Illuminate\Auth\Events\Lockout;
 use Illuminate\Support\Facades\Auth;
+use App\Services\Seo\StructuredData;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
@@ -28,7 +29,14 @@ class SigninController extends Controller
 {
     public function create()
     {
-        return inertia('user/auth/signin');
+        return inertia('user/auth/signin', [
+            'seoSchema' => app(StructuredData::class)->authPage(
+                '/auth/signin',
+                'Masuk',
+                'LoginAction',
+                'Masuk'
+            ),
+        ]);
     }
 
     public function store(SigninRequest $request)

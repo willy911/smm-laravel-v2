@@ -21,6 +21,7 @@ use App\Models\Locale;
 use App\Models\User\UserActivityLog;
 use App\Models\Website\WebsiteSitemap;
 use Illuminate\Support\Facades\Auth;
+use App\Services\Seo\StructuredData;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\DB;
@@ -30,6 +31,12 @@ class SignupController extends Controller
     public function create()
     {
         return inertia('user/auth/signup', [
+            'seoSchema' => app(StructuredData::class)->authPage(
+                '/auth/signup',
+                'Daftar',
+                'RegisterAction',
+                'Daftar Akun'
+            ),
             'pageProps' => [
                 'tos' => WebsiteSitemap::where('slug', 'tos')->first()
             ]

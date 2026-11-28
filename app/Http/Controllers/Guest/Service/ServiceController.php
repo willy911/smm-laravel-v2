@@ -26,6 +26,7 @@ use Illuminate\Support\Facades\Auth;
 use Inertia\Inertia;
 use App\Enums\Service\ServiceUpdate as ServiceUpdateEnum;
 use App\Services\General\Service\CategoryService;
+use App\Services\Seo\StructuredData;
 use Illuminate\Support\Facades\RateLimiter;
 
 class ServiceController extends Controller
@@ -144,6 +145,7 @@ class ServiceController extends Controller
             ]);
         }
         return inertia('guest/service/index', [
+            'seoSchema' => app(StructuredData::class)->serviceCollectionPage(),
             'pageProps' => Inertia::defer(
                 function () use ($categoryService) {
                     $othersCounts = Service::selectRaw('
