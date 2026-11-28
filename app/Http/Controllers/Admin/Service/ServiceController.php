@@ -113,7 +113,21 @@ class ServiceController extends Controller implements HasMiddleware
                         'description',
                     ], 'LIKE', '%' . ($request->input('filter.search')) . '%');
                 }
-            })->orderBy($request->input('order.column'), $request->input('order.direction'))->paginate($request->input('length'))->onEachSide(1);
+            });
+
+            $allowedOrderColumns = [
+                'id', 'name', 'type', 'min', 'max', 'original_price', 'price', 'profit',
+                'service_provider_service_id', 'service_provider_id', 'service_category_id',
+                'is_recommended', 'is_best_seller', 'status',
+                'created_at', 'updated_at', 'deleted_at',
+            ];
+            $requestedOrderColumn = $request->input('order.column');
+            $orderColumn = in_array($requestedOrderColumn, $allowedOrderColumns, true) ? $requestedOrderColumn : 'id';
+            $orderDirection = strtolower((string) $request->input('order.direction')) === 'asc' ? 'asc' : 'desc';
+
+            $tableItems = $tableItems->orderBy($orderColumn, $orderDirection)
+                ->paginate($request->input('length'))
+                ->onEachSide(1);
             $tableItems->getCollection()->transform(function ($item) {
                 $item->setHidden([]);
                 return $item;
