@@ -25,6 +25,7 @@ use App\Services\Seo\StructuredData;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class SignupController extends Controller
 {
@@ -55,10 +56,9 @@ class SignupController extends Controller
             )->exists()
                 ? $request->cookie('referred_by')
                 : null;
-            $locale = Locale::where(
-                'locale',
-                $request->validated('user.locale')
-            )->first();
+            $locale = Locale::where('locale', $request->validated('user.locale'))
+                ->where('status', '1')
+                ->first();
             $user = User::create([
                 'user_group_id' => 1,
                 'locale_id'     => $locale->id,
@@ -122,7 +122,7 @@ class SignupRequest extends FormRequest
     public function rules(Request $request)
     {
         return [
-            'user.locale'    => ['required', 'exists:locales,locale'],
+            'user.locale'    => ['required', Rule::exists('locales', 'locale')->where('status', '1')],
             'user.full_name' => ['required', 'min:8', 'regex:/^[\pL\s\-]+$/u'],
             // 'user.whatsapp'  => ['required', 'min:5', 'regex:/^\+?[1-9]\d{1,14}$/', 'unique:users,whatsapp'],
             'user.whatsapp'  => ['required', 'min:5', 'numeric', 'unique:users,whatsapp'],

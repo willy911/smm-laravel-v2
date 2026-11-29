@@ -138,18 +138,17 @@ Route::get('api-docs', function () {
 
 Route::post('switch-language', function (Request $request) {
     $locale = $request->input('locale');
-    if (!in_array($locale, ['id', 'en', 'ru', 'hi', 'pt', 'tr', 'ar', 'es', 'de', 'it', 'fil'])) {
+    $getLocale = Locale::where('locale', $locale)->where('status', '1')->first();
+    if (!$getLocale) {
         return response()->json(['status' => false, 'message' => 'Invalid locale']);
     }
     App::setLocale($locale);
     if (auth('web')->check() && $locale !== auth('web')->user()->locale->locale) {
-        $getLocale = Locale::where('locale', $locale)->first();
         auth('web')->user()->update([
             'locale_id' => $getLocale->id
         ]);
     }
     if (auth('admin')->check() && $locale !== auth('admin')->user()->locale->locale) {
-        $getLocale = Locale::where('locale', $locale)->first();
         auth('admin')->user()->update(['locale_id' => $getLocale->id]);
     }
     return response()->json(['status' => true, 'locale' => $locale])->cookie('locale', $locale, 60 * 24 * 365 * 5);

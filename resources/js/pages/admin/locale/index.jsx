@@ -23,6 +23,7 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Switch } from '@/components/ui/switch';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { userStatuses, userStatusOptions } from '@/enums/user';
 import { toast } from '@/hooks/use-toast';
@@ -444,7 +445,7 @@ export default function Index({ pageProps }) {
             try {
                 setIsLoading(true);
                 const response = await axios.post(
-                    route('admin.admins.switch', {
+                    route('admin.locales.switch', {
                         columnName,
                         columnValue,
                     }),
@@ -554,6 +555,21 @@ export default function Index({ pageProps }) {
                 cell: ({ row }) => `${row.original.language_name} - ${row.original.currency_code} - ${row.original.currency_symbol}`,
             },
             {
+                accessorFn: (row) => Number(row.status),
+                id: 'status',
+                headerName: t('common:labels.status'),
+                header: ({ column }) => <DataTableColumnHeader column={column} title={t('common:labels.status')} />,
+                cell: ({ row }) => (
+                    <Switch
+                        checked={Number(row.original.status) === 1}
+                        disabled={isLoading}
+                        onCheckedChange={(checked) => handleSwitch([row.original.id], 'status', checked ? '1' : '0')}
+                        aria-label={t('common:labels.status')}
+                    />
+                ),
+                width: '80px',
+            },
+            {
                 accessorFn: (row) => row.usd_rate,
                 id: 'usd_rate',
                 headerName: 'USD Rate',
@@ -613,7 +629,7 @@ export default function Index({ pageProps }) {
                 width: '32px',
             },
         ],
-        [i18n.language, pageProps?.adminGroups?.options],
+        [i18n.language, pageProps?.adminGroups?.options, handleSwitch, isLoading],
     );
 
     const filters = useMemo(() => [], [i18n.language, pageProps?.adminGroups?.filters]);

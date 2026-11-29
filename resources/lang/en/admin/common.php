@@ -59,6 +59,8 @@ return [
         'description_sync_successful' => 'Descriptions successfully synced from provider.',
         'description_sync_unsupported' => 'Provider does not support description syncing.',
         'description_sync_failed' => 'Description sync failed, no data from provider.',
+        'locale_base_locked' => 'The base currency (rate 1.000000) cannot be disabled.',
+        'locale_last_active_locked' => 'At least one currency must remain active.',
     ],
 
     'log' => [

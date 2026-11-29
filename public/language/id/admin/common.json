@@ -54,7 +54,9 @@
         "service-sync-no-provider": "Tidak ada provider otomatis yang aktif.",
         "description-sync-successful": "Deskripsi berhasil disinkronkan dari provider.",
         "description-sync-unsupported": "Provider tidak mendukung sinkronisasi deskripsi.",
-        "description-sync-failed": "Deskripsi gagal disinkronkan, tidak ada data dari provider."
+        "description-sync-failed": "Deskripsi gagal disinkronkan, tidak ada data dari provider.",
+        "locale-base-locked": "Mata uang dasar (kurs 1.000000) tidak bisa dinonaktifkan.",
+        "locale-last-active-locked": "Minimal satu mata uang harus tetap aktif."
     },
     "log": {
         "create-successful": "Membuat {{item}} dengan ID <b>{{id}}<\/b>.",

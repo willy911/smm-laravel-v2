@@ -54,7 +54,9 @@
         "service-sync-no-provider": "No active automatic provider found.",
         "description-sync-successful": "Descriptions successfully synced from provider.",
         "description-sync-unsupported": "Provider does not support description syncing.",
-        "description-sync-failed": "Description sync failed, no data from provider."
+        "description-sync-failed": "Description sync failed, no data from provider.",
+        "locale-base-locked": "The base currency (rate 1.000000) cannot be disabled.",
+        "locale-last-active-locked": "At least one currency must remain active."
     },
     "log": {
         "create-successful": "Created {{item}} with ID <b>{{id}}<\/b>.",

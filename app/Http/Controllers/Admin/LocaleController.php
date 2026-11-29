@@ -70,7 +70,7 @@ class LocaleController extends Controller implements HasMiddleware
                 }
             })->orderBy($request->input('order.column'), $request->input('order.direction'))->paginate($request->input('length'))->onEachSide(1);
             $tableItems->getCollection()->transform(function ($item) {
-                $item->setVisible(array_merge($item->getVisible(), ['usd_rate_buy', 'kurs_tengah', 'kurs_source', 'kurs_synced_at', 'kurs_auto']));
+                $item->setVisible(array_merge($item->getVisible(), ['status', 'usd_rate_buy', 'kurs_tengah', 'kurs_source', 'kurs_synced_at', 'kurs_auto']));
                 return $item;
             });
             return response()->json([
@@ -243,31 +243,51 @@ class LocaleController extends Controller implements HasMiddleware
                 'message' => __('common.toast.invalid_id'),
             ], 400);
         }
-        $targets = Admin::whereIn('id', $ids)->get();
+        if ($columnName !== 'status') {
+            return response()->json([
+                'status'  => false,
+                'message' => __('common.toast.exception'),
+            ], 422);
+        }
+        $targets = Locale::whereIn('id', $ids)->get();
         if ($targets->isEmpty()) {
             return response()->json([
                 'status'  => false,
                 'message' => __('common.empty.no_data_found'),
             ], 404);
         }
+        $columnNameLabel = 'status';
+        if ((string) $columnValue === '0') {
+            $targetsToDisable = $targets->filter(fn($target) => $target->status != $columnValue);
+            foreach ($targetsToDisable as $target) {
+                if ((float) $target->usd_rate == 1.0) {
+                    return response()->json([
+                        'status'  => false,
+                        'message' => __('admin/common.toast.locale_base_locked'),
+                    ], 422);
+                }
+            }
+            $remainingActive = Locale::where('status', '1')
+                ->whereNotIn('id', $targetsToDisable->pluck('id')->all())
+                ->count();
+            if ($remainingActive < 1 && $targetsToDisable->isNotEmpty()) {
+                return response()->json([
+                    'status'  => false,
+                    'message' => __('admin/common.toast.locale_last_active_locked'),
+                ], 422);
+            }
+        }
         foreach ($targets as $target) {
-            if ($columnName == 'status') {
-                $columnNameLabel = 'status';
-                $from = $target->status;
-            }
-            if ($columnName == 'admin_group_id') {
-                $columnNameLabel = 'group';
-                $from = $target->admin_group_id;
-            }
+            $from = $target->status;
             if ($from != $columnValue) {
-                $target->update([$columnName => $columnValue]);
+                $target->update(['status' => $columnValue]);
                 AdminActivityLog::create([
                     'admin_id'   => auth('admin')->user()->id,
                     'ip_address' => request()->ip(),
                     'user_agent' => request()->header('User-Agent'),
                     'content_key'  => 'admin/common:log.switch-successful',
                     'content_params'  => (object) [
-                        'item' => 'admin/common:labels.admin',
+                        'item' => 'common:labels.currency',
                         'id' => $target->id,
                         'column' => 'common:labels.' . $columnNameLabel . '',
                         'from' => $from,
@@ -280,7 +300,7 @@ class LocaleController extends Controller implements HasMiddleware
         return response()->json([
             'status'  => true,
             'message' => __('admin/common.toast.switch_successful', [
-                'item' => __('admin/common.labels.admin'),
+                'item' => __('common.labels.currency'),
                 'id' => implode(', ', $ids),
                 'column' => __('common.labels.' . $columnNameLabel . ''),
             ]),
