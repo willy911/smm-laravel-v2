@@ -11,8 +11,18 @@ import { cn, config, createCurrencyFormatter, formatAmount, toHTML } from '@/lib
 import { Deferred, usePage } from '@inertiajs/react';
 import axios from 'axios';
 import dayjs from 'dayjs';
-import { ArrowLeft01Icon, Calendar03Icon, CheckmarkCircle01Icon, Clock05Icon, Loading01Icon, RefreshIcon, ShoppingBag01Icon } from 'hugeicons-react';
-import { useCallback, useState } from 'react';
+import {
+    ArrowLeft01Icon,
+    CancelCircleIcon,
+    CheckmarkCircle01Icon,
+    Clock05Icon,
+    DollarCircleIcon,
+    Loading01Icon,
+    Loading03Icon,
+    RefreshIcon,
+    ShoppingBag01Icon,
+} from 'hugeicons-react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 const EMPTY_REPORT = {
@@ -71,46 +81,65 @@ export default function Report({ pageProps }) {
         setFilter({ start: null, end: null });
     }, []);
 
+    // Inertia::defer mengirim data setelah halaman tampil, jadi sinkronkan state
+    // setiap kali pageProps berubah agar kartu & tabel tidak kosong sampai "Terapkan" diklik.
+    useEffect(() => {
+        if (!pageProps) {
+            return;
+        }
+
+        setReport({ ...EMPTY_REPORT, ...(pageProps.report ?? {}) });
+        setRows(Array.isArray(pageProps.rows) ? pageProps.rows : EMPTY_ROWS);
+    }, [pageProps]);
+
     const summaryCards = [
         {
             key: 'total',
             label: t('labels.total'),
-            amount: report.total.price,
-            count: report.total.total,
-            icon: <ShoppingBag01Icon className="text-primary h-6 w-6" />,
-            amountClass: 'text-primary',
+            detail: `${formatCurrency(report.total.price)} (${formatAmount(report.total.total)} ${t('labels.orders')})`,
+            icon: ShoppingBag01Icon,
+            iconClass: 'text-orange-500',
+            textClass: 'text-orange-600',
         },
         {
             key: 'pending',
             label: t('labels.pending'),
-            amount: report.pending.price,
-            count: report.pending.total,
-            icon: <Clock05Icon className="h-6 w-6 text-yellow-500" />,
-            amountClass: 'text-yellow-600',
+            detail: `${formatCurrency(report.pending.price)} (${formatAmount(report.pending.total)} ${t('labels.orders')})`,
+            icon: Clock05Icon,
+            iconClass: 'text-yellow-500',
+            textClass: 'text-yellow-600',
         },
         {
             key: 'processing',
             label: t('labels.processing'),
-            amount: report.processing.price,
-            count: report.processing.total,
-            icon: <Loading01Icon className="h-6 w-6 text-blue-600" />,
-            amountClass: 'text-blue-600',
+            detail: `${formatCurrency(report.processing.price)} (${formatAmount(report.processing.total)} ${t('labels.orders')})`,
+            icon: Loading03Icon,
+            iconClass: 'text-blue-500',
+            textClass: 'text-blue-600',
         },
         {
             key: 'completed',
-            label: t('labels.completed'),
-            amount: report.completed.price,
-            count: report.completed.total,
-            icon: <CheckmarkCircle01Icon className="h-6 w-6 text-green-600" />,
-            amountClass: 'text-green-600',
+            label: t('labels.success'),
+            detail: `${formatCurrency(report.completed.price)} (${formatAmount(report.completed.total)} ${t('labels.orders')})`,
+            icon: CheckmarkCircle01Icon,
+            iconClass: 'text-green-500',
+            textClass: 'text-green-600',
         },
         {
             key: 'failed',
             label: t('labels.failed'),
-            amount: report.failed.price,
-            count: report.failed.total,
-            icon: <ShoppingBag01Icon className="h-6 w-6 text-red-600" />,
-            amountClass: 'text-red-600',
+            detail: `${formatCurrency(report.failed.price)} (${formatAmount(report.failed.total)} ${t('labels.orders')})`,
+            icon: CancelCircleIcon,
+            iconClass: 'text-red-500',
+            textClass: 'text-red-600',
+        },
+        {
+            key: 'profit',
+            label: t('labels.net-profit'),
+            detail: formatCurrency(report.completed.profit),
+            icon: DollarCircleIcon,
+            iconClass: report.completed.profit < 0 ? 'text-red-500' : 'text-green-500',
+            textClass: report.completed.profit < 0 ? 'text-red-600' : 'text-green-600',
         },
     ];
 
@@ -175,38 +204,21 @@ export default function Report({ pageProps }) {
                         </Alert>
                     ) : (
                         <>
-                            <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-                                {summaryCards.map((card) => (
-                                    <Card key={card.key}>
-                                        <CardHeader className="flex flex-row items-center justify-between space-y-0">
-                                            <CardTitle className="text-muted-foreground text-xs font-medium">{card.label}</CardTitle>
-                                            {card.icon}
-                                        </CardHeader>
-                                        <CardContent className="pt-2">
-                                            <div className={cn('text-xl font-bold', card.amountClass)}>{formatCurrency(card.amount)}</div>
-                                            <p className="text-muted-foreground text-xs">
-                                                {formatAmount(card.count)} {t('labels.orders')}
-                                            </p>
-                                        </CardContent>
-                                    </Card>
-                                ))}
-                                <Card>
-                                    <CardHeader className="flex flex-row items-center justify-between space-y-0">
-                                        <CardTitle className="text-muted-foreground text-xs font-medium">{t('labels.profit')}</CardTitle>
-                                        <Calendar03Icon className="h-6 w-6 text-emerald-600" />
-                                    </CardHeader>
-                                    <CardContent className="pt-2">
-                                        <div
-                                            className={cn(
-                                                'text-xl font-bold',
-                                                report.completed.profit > 0 ? 'text-emerald-600' : report.completed.profit < 0 ? 'text-red-600' : '',
-                                            )}
-                                        >
-                                            {formatCurrency(report.completed.profit)}
+                            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                                {summaryCards.map((card) => {
+                                    const Icon = card.icon;
+                                    return (
+                                        <div key={card.key} className="bg-muted flex items-center gap-3.5 rounded-2xl p-5">
+                                            <div className="bg-background flex size-12 shrink-0 items-center justify-center rounded-2xl shadow-sm dark:bg-white/10">
+                                                <Icon className={cn('h-6 w-6', card.iconClass)} />
+                                            </div>
+                                            <div className="min-w-0">
+                                                <p className={cn('truncate text-sm font-semibold', card.textClass)}>{card.label}</p>
+                                                <p className={cn('truncate text-[13px] font-normal', card.textClass)}>{card.detail}</p>
+                                            </div>
                                         </div>
-                                        <p className="text-muted-foreground text-xs">{t('labels.profit_note')}</p>
-                                    </CardContent>
-                                </Card>
+                                    );
+                                })}
                             </div>
 
                             <Card>

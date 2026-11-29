@@ -28,6 +28,7 @@ return [
         'completed' => 'Completed',
         'failed' => 'Failed',
         'success' => 'Success',
+        'net_profit' => 'Net Profit',
         'orders' => 'Orders',
         'deposits' => 'Deposits',
         'profit_note' => 'from completed orders',

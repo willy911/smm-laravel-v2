@@ -17,6 +17,7 @@
         "quantity": "Quantity",
         "price": "Price",
         "profit": "Profit",
+        "net-profit": "Net Profit",
         "status": "Status",
         "amount": "Amount",
         "payment-method": "Payment Method",
