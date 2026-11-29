@@ -10,10 +10,10 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { orderedVia, orderedViaOptions, orderStatuses, orderStatusOptions } from '@/enums/order';
 import usePermissions from '@/hooks/use-permissions';
 import { toast } from '@/hooks/use-toast';
-import { cn, config, createCurrencyFormatter, formatAmount, formatDate, toHTML } from '@/lib/utils';
+import { cn, config, copyText, createCurrencyFormatter, formatAmount, formatDate, toHTML } from '@/lib/utils';
 import { Deferred, usePage } from '@inertiajs/react';
 import axios from 'axios';
-import { CancelCircleIcon, CheckmarkCircle01Icon, Clock05Icon, Loading03Icon, ShoppingBag01Icon, ViewIcon } from 'hugeicons-react';
+import { CancelCircleIcon, CheckmarkCircle01Icon, Clock05Icon, Copy01Icon, Loading03Icon, ShoppingBag01Icon, ViewIcon } from 'hugeicons-react';
 import { ChevronDownIcon, ChevronRightIcon, RotateCcw } from 'lucide-react';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
@@ -272,9 +272,28 @@ export default function Index({ pageProps }) {
                 header: ({ column }) => <DataTableColumnHeader column={column} title={t('common:labels.target')} />,
                 cell: ({ row }) => {
                     return (
-                        <div className="grid">
+                        <div className="flex items-center gap-1">
                             {/* {label && <Badge variant="outline">{label.label}</Badge>} */}
                             <span className="sm:max-w-md sm:truncate">{row.original.target}</span>
+                            <TooltipProvider delayDuration={0}>
+                                <Tooltip>
+                                    <TooltipTrigger asChild>
+                                        <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="icon"
+                                            className="h-6 w-6 shrink-0"
+                                            onClick={() => copyText(row.original.target, t)}
+                                            aria-label={t('common:actions.copy-item', { item: t('common:labels.target') })}
+                                        >
+                                            <Copy01Icon className="h-3.5 w-3.5" />
+                                        </Button>
+                                    </TooltipTrigger>
+                                    <TooltipContent>
+                                        <p>{t('common:actions.copy-item', { item: t('common:labels.target') })}</p>
+                                    </TooltipContent>
+                                </Tooltip>
+                            </TooltipProvider>
                         </div>
                     );
                 },
