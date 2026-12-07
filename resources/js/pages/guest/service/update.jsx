@@ -6,7 +6,8 @@ import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { serviceUpdateTypeOptions, serviceUpdateTypes } from '@/enums/service-update';
 import { toast } from '@/hooks/use-toast';
-import { cn, config, createCurrencyFormatter, formatAmount, formatDate, toHTML } from '@/lib/utils';
+import { formatServiceUpdateParams } from '@/lib/service-update';
+import { cn, config, createCurrencyFormatter, formatDate, toHTML } from '@/lib/utils';
 import { Deferred, usePage } from '@inertiajs/react';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -142,27 +143,20 @@ export default function Update({ pageProps }) {
                 header: ({ column }) => <DataTableColumnHeader column={column} title={t('common:labels.description')} />,
                 cell: ({ row }) => {
                     const Icon = serviceUpdateTypes[row.original.type].icon;
-                    const formatContentParams = (params) => {
-                        if (!params?.type || !params?.from || !params?.to) return params;
-                        const formattedParams = { ...params };
-                        if (params.type === 'amount') {
-                            formattedParams.from = formatAmount(params.from);
-                            formattedParams.to = formatAmount(params.to);
-                        } else if (params.type === 'currency') {
-                            formattedParams.from = formatCurrency(params.from);
-                            formattedParams.to = formatCurrency(params.to);
-                        }
-                        return formattedParams;
-                    };
                     return (
                         <div className="grid">
                             <span className="flex items-center gap-2 sm:max-w-sm sm:truncate">
                                 {/* <Badge variant={serviceUpdateTypes[row.original.type].variant} className="h-4.5 rounded-sm border-none text-[11px]">
-                                    {t(row.original.content_key, formatContentParams(row.original.content_params))}
+                                    {toHTML(t(row.original.content_key, formatServiceUpdateParams(row.original.content_key, row.original.content_params, t, formatCurrency)))}
                                 </Badge> */}
                                 <Badge variant="secondary" className={cn('rounded-sm border-none', serviceUpdateTypes[row.original.type].textColor)}>
                                     <Icon />
-                                    {t(row.original.content_key, formatContentParams(row.original.content_params))}
+                                    {toHTML(
+                                        t(
+                                            row.original.content_key,
+                                            formatServiceUpdateParams(row.original.content_key, row.original.content_params, t, formatCurrency),
+                                        ),
+                                    )}
                                 </Badge>
                             </span>
                         </div>

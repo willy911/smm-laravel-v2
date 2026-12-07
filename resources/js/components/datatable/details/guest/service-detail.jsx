@@ -1,6 +1,7 @@
 import { Badge } from '@/components/ui/badge';
 import { serviceTypes } from '@/enums/service';
 import { serviceUpdateTypes } from '@/enums/service-update';
+import { formatServiceUpdateParams } from '@/lib/service-update';
 import { createCurrencyFormatter, formatAmount, formatDate, formatDuration, toHTML } from '@/lib/utils';
 import { usePage } from '@inertiajs/react';
 import { useTranslation } from 'react-i18next';
@@ -9,18 +10,6 @@ export function ServiceDetail({ row }) {
     const { locales } = usePage().props;
     const { t, i18n } = useTranslation('services');
     const formatCurrency = createCurrencyFormatter(locales, i18n.language);
-    const formatContentParams = (params) => {
-        if (!params?.type || !params?.from || !params?.to) return params;
-        const formattedParams = { ...params };
-        if (params.type === 'amount') {
-            formattedParams.from = formatAmount(params.from);
-            formattedParams.to = formatAmount(params.to);
-        } else if (params.type === 'currency') {
-            formattedParams.from = formatCurrency(params.from);
-            formattedParams.to = formatCurrency(params.to);
-        }
-        return formattedParams;
-    };
 
     return (
         <div className="space-y-2 text-sm">
@@ -169,9 +158,16 @@ export function ServiceDetail({ row }) {
                                         />
                                     )} */}
                                         <span className={update.textColor}>
-                                            {t(
-                                                row.original.service_update.content_key,
-                                                formatContentParams(row.original.service_update.content_params),
+                                            {toHTML(
+                                                t(
+                                                    row.original.service_update.content_key,
+                                                    formatServiceUpdateParams(
+                                                        row.original.service_update.content_key,
+                                                        row.original.service_update.content_params,
+                                                        t,
+                                                        formatCurrency,
+                                                    ),
+                                                ),
                                             )}
                                         </span>
                                     </>

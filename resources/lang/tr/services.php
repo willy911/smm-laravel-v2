@@ -10,6 +10,8 @@ return [
             'disabled' => 'Devre Dışı Bırakıldı',
             'added' => 'Eklendi',
             'deleted' => 'Silindi',
+            'supported' => 'Supported',
+            'not_supported' => 'Not Supported',
         ],
         'description' => [
             'min_updated' => 'Hizmetin minimum miktarı :from değerinden :to değerine güncellendi.',

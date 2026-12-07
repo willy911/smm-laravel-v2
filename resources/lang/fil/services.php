@@ -10,6 +10,8 @@ return [
             'disabled' => 'Hindi Pinagana',
             'added' => 'Idinagdag',
             'deleted' => 'Tinanggal',
+            'supported' => 'Supported',
+            'not_supported' => 'Not Supported',
         ],
         'description' => [
             'min_updated' => 'Na-update ang minimum na dami ng serbisyo mula :from hanggang :to.',

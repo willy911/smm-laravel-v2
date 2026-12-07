@@ -7,7 +7,9 @@
             "enabled": "Pinagana",
             "disabled": "Hindi Pinagana",
             "added": "Idinagdag",
-            "deleted": "Tinanggal"
+            "deleted": "Tinanggal",
+            "supported": "Supported",
+            "not-supported": "Not Supported"
         },
         "description": {
             "min-updated": "Na-update ang minimum na dami ng serbisyo mula {{from}} hanggang {{to}}.",

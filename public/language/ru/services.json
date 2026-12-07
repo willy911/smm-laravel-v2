@@ -7,7 +7,9 @@
             "enabled": "Включено",
             "disabled": "Отключено",
             "added": "Добавлено",
-            "deleted": "Удалено"
+            "deleted": "Удалено",
+            "supported": "Supported",
+            "not-supported": "Not Supported"
         },
         "description": {
             "min-updated": "Обновление минимального количества услуги с {{from}} до {{to}}.",

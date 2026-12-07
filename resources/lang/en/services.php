@@ -10,6 +10,8 @@ return [
             'disabled' => 'Disabled',
             'added' => 'Added',
             'deleted' => 'Deleted',
+            'supported' => 'Supported',
+            'not_supported' => 'Not Supported',
         ],
         'description' => [
             'min_updated' => 'Minimum quantity updated from :from to :to.',

@@ -10,6 +10,8 @@ return [
             'disabled' => 'Отключено',
             'added' => 'Добавлено',
             'deleted' => 'Удалено',
+            'supported' => 'Supported',
+            'not_supported' => 'Not Supported',
         ],
         'description' => [
             'min_updated' => 'Обновление минимального количества услуги с :from до :to.',

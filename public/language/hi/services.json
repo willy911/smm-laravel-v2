@@ -7,7 +7,9 @@
             "enabled": "सक्षम किया गया",
             "disabled": "अक्षम किया गया",
             "added": "जोड़ा गया",
-            "deleted": "हटाया गया"
+            "deleted": "हटाया गया",
+            "supported": "Supported",
+            "not-supported": "Not Supported"
         },
         "description": {
             "min-updated": "{{from}} से {{to}} तक सेवा की न्यूनतम मात्रा अपडेट।",

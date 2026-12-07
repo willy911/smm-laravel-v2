@@ -7,7 +7,9 @@
             "enabled": "Abilitato",
             "disabled": "Disabilitato",
             "added": "Aggiunto",
-            "deleted": "Eliminato"
+            "deleted": "Eliminato",
+            "supported": "Supported",
+            "not-supported": "Not Supported"
         },
         "description": {
             "min-updated": "Aggiornamento quantità minima servizio da {{from}} a {{to}}.",

@@ -10,6 +10,8 @@ return [
             'disabled' => 'अक्षम किया गया',
             'added' => 'जोड़ा गया',
             'deleted' => 'हटाया गया',
+            'supported' => 'Supported',
+            'not_supported' => 'Not Supported',
         ],
         'description' => [
             'min_updated' => ':from से :to तक सेवा की न्यूनतम मात्रा अपडेट।',

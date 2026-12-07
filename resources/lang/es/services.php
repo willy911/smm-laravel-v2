@@ -10,6 +10,8 @@ return [
             'disabled' => 'Deshabilitado',
             'added' => 'Agregado',
             'deleted' => 'Eliminado',
+            'supported' => 'Supported',
+            'not_supported' => 'Not Supported',
         ],
         'description' => [
             'min_updated' => 'Actualización de cantidad mínima del servicio de :from a :to.',

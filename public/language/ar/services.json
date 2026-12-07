@@ -7,7 +7,9 @@
             "enabled": "مفعل",
             "disabled": "معطل",
             "added": "تمت الإضافة",
-            "deleted": "تم الحذف"
+            "deleted": "تم الحذف",
+            "supported": "Supported",
+            "not-supported": "Not Supported"
         },
         "description": {
             "min-updated": "تحديث الحد الأدنى للكمية للخدمة من {{from}} إلى {{to}}.",

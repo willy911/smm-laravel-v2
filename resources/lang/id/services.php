@@ -10,6 +10,8 @@ return [
             'disabled' => 'Dinonaktifkan',
             'added' => 'Ditambahkan',
             'deleted' => 'Dihapus',
+            'supported' => 'Didukung',
+            'not_supported' => 'Tidak Didukung',
         ],
         'description' => [
             'min_updated' => 'Pembaruan jumlah minimal layanan dari :from ke :to.',

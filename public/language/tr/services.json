@@ -7,7 +7,9 @@
             "enabled": "Etkinleştirildi",
             "disabled": "Devre Dışı Bırakıldı",
             "added": "Eklendi",
-            "deleted": "Silindi"
+            "deleted": "Silindi",
+            "supported": "Supported",
+            "not-supported": "Not Supported"
         },
         "description": {
             "min-updated": "Hizmetin minimum miktarı {{from}} değerinden {{to}} değerine güncellendi.",
