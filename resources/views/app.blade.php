@@ -40,6 +40,13 @@
         })();
     </script>
 
+    {{-- Versi build untuk cache-busting file terjemahan (/language/{lng}/{ns}.json).
+         Manifest hash berubah setiap `npm run build`, jadi query ?v= ikut berubah
+         dan browser tidak memakai JSON terjemahan lama setelah deploy. --}}
+    <script>
+        window.__buildVersion = @json(\Illuminate\Support\Facades\Vite::manifestHash());
+    </script>
+
     <style>
         html {
             background-color: oklch(1 0 0);

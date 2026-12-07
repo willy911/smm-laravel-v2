@@ -7,6 +7,14 @@ export function getSupportedLanguages() {
     return ['id', 'en', 'ru', 'hi', 'pt', 'tr', 'ar', 'es', 'de', 'it', 'fil'];
 }
 
+// File terjemahan (/language/{lng}/{ns}.json) disajikan sebagai file statis oleh
+// web server, sehingga browser/CDN bisa menyimpan versi lama setelah deploy.
+// Tanpa invalidasi, JS baru bisa memakai JSON terjemahan lama: key baru tidak
+// ditemukan dan i18next menampilkan nama key mentah (mis. "updates.labels.supported").
+// Setiap build Vite menghasilkan manifest hash baru; hash itu dipakai sebagai
+// query `?v=` supaya file terjemahan ikut ter-invalidasi saat deploy.
+const buildVersion = typeof window !== 'undefined' ? window.__buildVersion : undefined;
+
 i18n.use(HttpBackend)
     .use(LanguageDetector)
     .use(initReactI18next)
@@ -21,7 +29,14 @@ i18n.use(HttpBackend)
         },
         preload: ['id'],
         backend: {
-            loadPath: '/language/{{lng}}/{{ns}}.json',
+            loadPath: buildVersion ? `/language/{{lng}}/{{ns}}.json?v=${buildVersion}` : '/language/{{lng}}/{{ns}}.json',
+            requestOptions: {
+                // Selalu revalidasi (ETag/Last-Modified) agar file terjemahan
+                // terbaru terpakai tanpa bergantung pada cache heuristik browser.
+                mode: 'cors',
+                credentials: 'same-origin',
+                cache: 'no-cache',
+            },
         },
         react: {
             useSuspense: true,
