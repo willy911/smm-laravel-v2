@@ -13,7 +13,6 @@ use App\Models\Service\ServiceUpdate;
 use App\Services\General\Service\ProviderServicesFetcher;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
-use Illuminate\Support\Str;
 
 class FetchServiceSingleController extends Controller
 {
@@ -24,6 +23,9 @@ class FetchServiceSingleController extends Controller
             'pageProps' => [
                 'serviceProviders' => $this->serviceProviderOptions(),
                 'serviceCategories' => ServiceCategory::orderBy('name')->get(['id AS value', 'name AS label']),
+                'types' => collect(ServiceEnum::getValue('ARRAY_TYPE_LABELS'))
+                    ->map(fn($label, $value) => ['value' => $value, 'label' => $label])
+                    ->values(),
             ]
         ]);
     }
@@ -84,16 +86,15 @@ class FetchServiceSingleController extends Controller
 
         $request->validate([
             'provider_id' => 'required|exists:service_providers,id',
-            'currency'    => 'required|in:IDR,USD',
-            'profit'      => 'nullable|numeric|min:0',
+            'category'    => 'nullable|string',
         ]);
 
         $provider = ServiceProvider::findOrFail($request->input('provider_id'));
         $kurs = ProviderServicesFetcher::resolveKurs($provider);
-        $profitInput = (float) ($request->input('profit') ?? 0);
 
         try {
             $config = optional($provider->serviceProviderConfiguration->services_configuration);
+            $profitConfig = optional($provider->serviceProviderConfiguration->services_configuration)->profit_configs;
             $formData = collect($config->params)->mapWithKeys(function ($param) use ($provider) {
                 if ($param->type === 'custom') return [$param->key => $param->value];
                 if ($param->type === 'default_parameter') {
@@ -116,7 +117,6 @@ class FetchServiceSingleController extends Controller
             }
 
             $parseResponse = $config->parse_response;
-            $profitSettings = $config->profit_settings ?? null;
             $parseTexts = isset($config->parse_text->name) ? collect($config->parse_text->name) : collect();
 
             $result = [];
@@ -141,19 +141,20 @@ class FetchServiceSingleController extends Controller
                     $description = str_replace($item->from, $item->to, $description);
                 });
 
-                // Calculate profit — kontrak sync: percentage dihitung dari original, fixed apa adanya, tanpa pembulatan.
-                $profit = 0;
-                if ($profitSettings) {
-                    $profit = $profitSettings->type === 'fixed' ? $profitSettings->amount : ($profitSettings->amount / 100) * $originalPrice;
-                }
+                // Profit otomatis dari konfigurasi keuntungan provider (USD-ekuivalen internal).
+                $profit = ($profitConfig && ($profitConfig->type ?? null) === 'fixed')
+                    ? (float) ($profitConfig->value ?? 0)
+                    : (($profitConfig && ($profitConfig->type ?? null) === 'percentage')
+                        ? ((float) ($profitConfig->value ?? 0) / 100) * $originalPrice
+                        : 0);
 
                 $result[] = [
                     'service_id'     => $serviceId,
                     'category'       => $category,
                     'name'           => $name,
                     'original_price' => $originalPrice,
-                    'price'          => $originalPrice + $profit,
                     'profit'         => $profit,
+                    'price'          => $originalPrice + $profit,
                     'min'            => $min,
                     'max'            => $max,
                     'description'    => $description ?? '',
@@ -166,13 +167,17 @@ class FetchServiceSingleController extends Controller
             // Filter by category if provided
             $filterCategory = $request->input('category');
             if ($filterCategory) {
-                $result = array_values(array_filter($result, fn($s) => $s['category'] === $filterCategory));
+                $result = array_values(array_filter($result, fn($s) => (string) $s['category'] === (string) $filterCategory));
             }
 
             return response()->json([
-                'status'   => true,
-                'message'  => 'Berhasil mengambil ' . count($result) . ' layanan.',
-                'services' => $result,
+                'status'        => true,
+                'message'       => 'Berhasil mengambil ' . count($result) . ' layanan.',
+                'services'      => $result,
+                'profit_config' => [
+                    'type'  => $profitConfig->type ?? 'percentage',
+                    'value' => (float) ($profitConfig->value ?? 0),
+                ],
             ]);
         } catch (Exception $e) {
             return response()->json(['status' => false, 'message' => 'Gagal: ' . $e->getMessage()]);
@@ -188,19 +193,20 @@ class FetchServiceSingleController extends Controller
         abort_if(!request()->ajax(), 404);
 
         $request->validate([
-            'provider_id'         => 'required|exists:service_providers,id',
-            'service_category_id' => 'required|exists:service_categories,id',
-            'service_id'          => 'required',
-            'name'                => 'required|string|max:255',
-            'price'               => 'required|numeric|min:0',
-            'original_price'      => 'required|numeric|min:0',
-            'profit'              => 'required|numeric|min:0',
-            'min'                 => 'required|numeric|min:0',
-            'max'                 => 'required|numeric|min:1',
-            'description'         => 'nullable|string',
-            'type'                => 'nullable|string',
-            'is_refill'           => 'nullable',
-            'is_cancel'           => 'nullable',
+            'provider_id'          => 'required|exists:service_providers,id',
+            'service_category_id'  => 'required|exists:service_categories,id',
+            'service_id'           => 'required',
+            'name'                 => 'required|string|max:255',
+            'price'                => 'nullable|numeric|min:0',
+            'original_price'       => 'required|numeric|min:0',
+            'profit'               => 'nullable|numeric|min:0',
+            'min'                  => 'required|numeric|min:0',
+            'max'                  => 'required|numeric|min:1',
+            'description'          => 'nullable|string',
+            'type'                 => 'nullable|string',
+            'is_refill'            => 'nullable',
+            'is_cancel'            => 'nullable',
+            'is_auto_update_price' => 'nullable',
         ]);
 
         // Check duplicate
@@ -215,21 +221,41 @@ class FetchServiceSingleController extends Controller
             ]);
         }
 
+        $originalPrice = (float) $request->input('original_price', 0);
+
+        // Profit opsional: bila tidak dikirim, pakai konfigurasi keuntungan provider.
+        if ($request->input('profit') === null || $request->input('profit') === '') {
+            $provider     = ServiceProvider::find($request->input('provider_id'));
+            $profitConfig = optional($provider?->serviceProviderConfiguration?->services_configuration)->profit_configs;
+
+            if ($profitConfig && ($profitConfig->type ?? null) === 'fixed') {
+                $profit = (float) ($profitConfig->value ?? 0);
+            } elseif ($profitConfig && ($profitConfig->type ?? null) === 'percentage') {
+                $profit = ((float) ($profitConfig->value ?? 0) / 100) * $originalPrice;
+            } else {
+                $profit = 0;
+            }
+        } else {
+            $profit = (float) $request->input('profit', 0);
+        }
+
+        $price = $originalPrice + $profit;
+
         $service = Service::create([
             'service_category_id'         => $request->input('service_category_id'),
             'service_provider_id'         => $request->input('provider_id'),
             'service_provider_service_id' => $request->input('service_id'),
             'name'                        => $request->input('name'),
-            'original_price'              => $request->input('original_price'),
-            'price'                       => $request->input('price'),
-            'profit'                      => $request->input('profit'),
+            'original_price'              => $originalPrice,
+            'price'                       => $price,
+            'profit'                      => $profit,
             'min'                         => $request->input('min'),
             'max'                         => $request->input('max'),
             'description'                 => $request->input('description', ''),
             'type'                        => $this->normalizeType($request->input('type')),
             'is_refill_support'           => $request->input('is_refill') ? '1' : '0',
             'is_cancel_support'           => $request->input('is_cancel') ? '1' : '0',
-            'is_auto_update_price'        => '1',
+            'is_auto_update_price'        => $request->boolean('is_auto_update_price', true) ? '1' : '0',
         ]);
 
         ServiceUpdate::create([
@@ -257,7 +283,8 @@ class FetchServiceSingleController extends Controller
     }
 
     /**
-     * AJAX: Bulk store services
+     * AJAX: Simpan banyak service terpilih sekaligus (batch).
+     * Satu item gagal tidak membatalkan item lain (tanpa transaction global).
      */
     public function storeBulk(Request $request)
     {
@@ -265,75 +292,122 @@ class FetchServiceSingleController extends Controller
         abort_if(!request()->ajax(), 404);
 
         $request->validate([
-            'provider_id' => 'required|exists:service_providers,id',
-            'items'       => 'required|array|min:1',
+            'provider_id'                => 'required|exists:service_providers,id',
+            'service_category_id'        => 'required|exists:service_categories,id',
+            'profit_value'               => 'nullable|numeric|min:0',
+            'profit_type'                => 'nullable|in:fixed,percentage',
+            'services'                   => 'required|array|min:1|max:200',
+            'services.*.service_id'      => 'required',
+            'services.*.name'            => 'required|string|max:255',
+            'services.*.original_price'  => 'required|numeric|min:0',
+            'services.*.min'             => 'required|numeric|min:0',
+            'services.*.max'             => 'required|numeric|min:1',
+            'services.*.description'     => 'nullable|string',
+            'services.*.type'            => 'nullable|string',
+            'services.*.is_refill'       => 'nullable',
+            'services.*.is_cancel'       => 'nullable',
         ]);
 
-        $providerId = $request->input('provider_id');
-        $items = $request->input('items');
-        $success = 0;
+        $providerId        = $request->input('provider_id');
+        $serviceCategoryId = $request->input('service_category_id');
+        $provider          = ServiceProvider::find($providerId);
+        $profitConfig      = optional($provider?->serviceProviderConfiguration?->services_configuration)->profit_configs;
+
+        $profitType = $request->input('profit_type') ?: ($profitConfig->type ?? 'percentage');
+        $profitValue = ($request->input('profit_value') !== null && $request->input('profit_value') !== '')
+            ? (float) $request->input('profit_value')
+            : (float) ($profitConfig->value ?? 0);
+
+        $created = 0;
         $skipped = 0;
-        $errors = 0;
+        $failed  = 0;
+        $items   = [];
 
-        foreach ($items as $item) {
-            $serviceProviderId = $item['service_id'] ?? '';
-            $serviceCategoryId = $item['service_category_id'] ?? 0;
-            $name = $item['name'] ?? '';
+        foreach ($request->input('services', []) as $item) {
+            $providerServiceId = $item['service_id'] ?? null;
 
-            // Auto-create category if provider_category provided
-            if (!$serviceCategoryId && !empty($item['provider_category'])) {
-                $cat = ServiceCategory::firstOrCreate(
-                    ['name' => $item['provider_category']],
-                    ['slug' => Str::slug($item['provider_category'])]
-                );
-                $serviceCategoryId = $cat->id;
-            }
+            try {
+                $exists = Service::where('service_provider_id', $providerId)
+                    ->where('service_provider_service_id', $providerServiceId)
+                    ->exists();
 
-            if (!$serviceCategoryId || !$serviceProviderId || !$name) {
-                $errors++;
-                continue;
-            }
+                if ($exists) {
+                    $skipped++;
+                    $items[] = [
+                        'service_id' => $providerServiceId,
+                        'ok'         => false,
+                        'local_id'   => null,
+                        'message'    => 'Layanan sudah ada di database.',
+                    ];
+                    continue;
+                }
 
-            // Check duplicate
-            if (Service::where('service_provider_id', $providerId)
-                ->where('service_provider_service_id', $serviceProviderId)->exists()) {
-                $skipped++;
-                continue;
-            }
+                $originalPrice = (float) $item['original_price'];
+                $profit        = $profitType === 'percentage'
+                    ? ($profitValue / 100) * $originalPrice
+                    : $profitValue;
+                $price = $originalPrice + $profit;
 
-            $service = Service::create([
-                'service_category_id'         => $serviceCategoryId,
-                'service_provider_id'         => $providerId,
-                'service_provider_service_id' => $serviceProviderId,
-                'name'                        => $name,
-                'original_price'              => $item['original_price'] ?? 0,
-                'price'                       => $item['price'] ?? 0,
-                'profit'                      => $item['profit'] ?? 0,
-                'min'                         => $item['min'] ?? 0,
-                'max'                         => $item['max'] ?? 0,
-                'description'                 => $item['description'] ?? '',
-                'type'                        => $this->normalizeType($item['type'] ?? null),
-                'is_refill_support'           => !empty($item['is_refill']) ? '1' : '0',
-                'is_cancel_support'           => !empty($item['is_cancel']) ? '1' : '0',
-                'is_auto_update_price'        => '1',
-            ]);
+                $service = Service::create([
+                    'service_category_id'         => $serviceCategoryId,
+                    'service_provider_id'         => $providerId,
+                    'service_provider_service_id' => $providerServiceId,
+                    'name'                        => $item['name'],
+                    'original_price'              => $originalPrice,
+                    'price'                       => $price,
+                    'profit'                      => $profit,
+                    'min'                         => $item['min'],
+                    'max'                         => $item['max'],
+                    'description'                 => $item['description'] ?? '',
+                    'type'                        => $this->normalizeType($item['type'] ?? null),
+                    'is_refill_support'           => !empty($item['is_refill']) ? '1' : '0',
+                    'is_cancel_support'           => !empty($item['is_cancel']) ? '1' : '0',
+                    'is_auto_update_price'        => '1',
+                ]);
 
-            if ($service) {
                 ServiceUpdate::create([
                     'service_id'     => $service->id,
                     'type'           => 'added',
                     'content_key'    => 'services:updates.description.added',
                     'content_params' => (object) [],
                 ]);
-                $success++;
-            } else {
-                $errors++;
+
+                AdminActivityLog::create([
+                    'admin_id'       => auth('admin')->user()->id,
+                    'ip_address'     => request()->ip(),
+                    'user_agent'     => request()->header('User-Agent'),
+                    'content_key'    => 'admin/common:log.create-successful',
+                    'content_params' => (object) [
+                        'item' => 'common:labels.service',
+                        'id'   => $service->id,
+                    ],
+                ]);
+
+                $created++;
+                $items[] = [
+                    'service_id' => $providerServiceId,
+                    'ok'         => true,
+                    'local_id'   => $service->id,
+                    'message'    => 'Layanan #' . $service->id . ' berhasil ditambahkan.',
+                ];
+            } catch (\Throwable $e) {
+                $failed++;
+                $items[] = [
+                    'service_id' => $providerServiceId,
+                    'ok'         => false,
+                    'local_id'   => null,
+                    'message'    => 'Gagal: ' . $e->getMessage(),
+                ];
             }
         }
 
         return response()->json([
-            'status'  => true,
-            'message' => "Bulk selesai: {$success} ditambahkan, {$skipped} dilewati (duplikat), {$errors} gagal.",
+            'status'  => $created > 0,
+            'message' => $created . ' layanan ditambahkan, ' . $skipped . ' dilewati, ' . $failed . ' gagal.',
+            'created' => $created,
+            'skipped' => $skipped,
+            'failed'  => $failed,
+            'items'   => $items,
         ]);
     }
 
