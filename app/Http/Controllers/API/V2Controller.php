@@ -36,6 +36,7 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use Carbon\Carbon;
 use Exception;
+use Throwable;
 use Illuminate\Support\Facades\Cookie;
 
 class V2Controller extends Controller
@@ -49,6 +50,7 @@ class V2Controller extends Controller
             'status' => $this->statusOrder($request),
             'refill' => $this->createRefill($request),
             'refill_status' => $this->statusRefill($request),
+            'cancel' => $this->orderCancelCreate($request),
             default => response()->json([
                 'error' => 'Incorrect Request'
             ], 400, [], JSON_PRETTY_PRINT),
@@ -593,6 +595,22 @@ class V2Controller extends Controller
                     ], 422, [], JSON_PRETTY_PRINT);
                 }
             } catch (Exception $error) {
+                // Exception (timeout/koneksi): catat SPR 'fail' dengan pesan
+                // exception di logs, lalu tetap kirim error 500. Pencatatan
+                // dibungkus try agar kegagalan log tidak mengubah response.
+                try {
+                    $insertServiceProviderResponse = ServiceProviderResponse::create([
+                        'type'                => 'order_refill_create',
+                        'status'              => 'fail',
+                        'user_id'             => $credentials['user_id'],
+                        'order_id'            => $target->id,
+                        'service_id'          => $target->service->id,
+                        'service_provider_id' => $target->service->service_provider_id,
+                        'logs'                => ['exception' => $error->getMessage()],
+                    ]);
+                } catch (Throwable $logError) {
+                    // abaikan: kegagalan pencatatan log tidak boleh mengganti response API.
+                }
                 return response()->json([
                     'error' =>    'Terjadi Kesalahan.'
                 ], 500, [], JSON_PRETTY_PRINT);
@@ -689,6 +707,11 @@ class V2Controller extends Controller
         }
         $checkUser = $user = User::whereJsonContains('api->api_key', $request->input('key'))->first();
         $checkOrder = $target = Order::where('user_id', $user->id)->where('id', $request->input('order'))->first();
+        if (!$target) {
+            return response()->json([
+                'error' => 'Pesanan tidak ditemukan.'
+            ], 422, [], JSON_PRETTY_PRINT);
+        }
         // Tidak ada jendela tunggu 1 jam — pembatalan bisa langsung diajukan
         // selama status order belum terminal.
         if (!in_array($target->status, ['pending', 'processing', 'in_progress'])) {

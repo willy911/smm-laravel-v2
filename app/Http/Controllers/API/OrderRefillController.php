@@ -25,6 +25,7 @@ use App\Models\User\UserActivityLog;
 use Carbon\Carbon;
 use Carbon\CarbonInterval;
 use Exception;
+use Throwable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 use App\Http\Controllers\Controller;
@@ -181,6 +182,22 @@ class OrderRefillController extends Controller
                 ], 500, [], JSON_PRETTY_PRINT);
             }
             if ($orderRefillRespons == false) {
+                // Response ok tetapi provider tidak mengembalikan refill_id:
+                // tidak ada OrderRefill tercatat, catat SPR 'fail' agar
+                // terlihat di halaman admin/services/providers/response.
+                try {
+                    $insertServiceProviderResponse = ServiceProviderResponse::create([
+                        'type'                => 'order_refill_create',
+                        'status'              => 'fail',
+                        'user_id'             => $credentials['user_id'],
+                        'order_id'            => $target->id,
+                        'service_id'          => $target->service->id,
+                        'service_provider_id' => $target->service->service_provider_id,
+                        'logs'                => $response->json(),
+                    ]);
+                } catch (Throwable $logError) {
+                    // abaikan: kegagalan pencatatan log tidak boleh mengganti response API.
+                }
                 return response()->json([
                     'status'  => false,
                     'message' => 'Refill Failed',
