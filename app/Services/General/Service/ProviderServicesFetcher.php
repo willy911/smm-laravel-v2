@@ -503,8 +503,18 @@ class ProviderServicesFetcher
     }
 
     /**
-     * Scrape JSON inline (window.{data_key} = [...]) dari halaman provider,
-     * kembalikan map [id => description].
+     * Scrape deskripsi seluruh layanan dari halaman provider dalam SATU request,
+     * mendukung dua mode berdasarkan isi konfigurasi:
+     *
+     * - mode "html": ambil body HTML lalu ekstrak pasangan id/deskripsi dengan
+     *   regex berpola token ({id}, {desc}, {*}) dari description_pattern.
+     *   Cocok untuk panel yang menaruh deskripsi di atribut/elemen HTML.
+     * - mode "json" (default bila data_key terisi): baca payload JSON inline
+     *   `window.{data_key} = [...]` lewat extractInlineJson(), lalu petakan
+     *   id_field/description_field. Perilaku ini dipertahankan apa adanya untuk
+     *   provider lama (mis. GOP id 13).
+     *
+     * @return array<int|string, string> map [service_provider_service_id => description].
      */
     protected function scrapeDescriptions(object $scrapeConfig): array
     {
@@ -521,6 +531,24 @@ class ProviderServicesFetcher
             }
 
             $body = $response->body();
+
+            $mode = $scrapeConfig->mode ?? (!empty($scrapeConfig->data_key) ? 'json' : 'html');
+
+            if ($mode === 'html') {
+                $pattern = (string) ($scrapeConfig->description_pattern ?? '');
+
+                if ($pattern === '') {
+                    return [];
+                }
+
+                $idPattern = (string) ($scrapeConfig->id_pattern ?? '');
+
+                if ($idPattern === '') {
+                    $idPattern = '\d+';
+                }
+
+                return static::extractDescriptionsByPattern($body, $pattern, $idPattern);
+            }
 
             $json = $this->extractInlineJson($body, $scrapeConfig->data_key);
 
@@ -553,6 +581,171 @@ class ProviderServicesFetcher
         } catch (\Throwable $e) {
             return [];
         }
+    }
+
+    /**
+     * Bangun regex PCRE dari pattern bertoken untuk mode scrape "html".
+     *
+     * Kontrak sintaks:
+     * - {id}   -> capture group bernama "id" berisi regex $idPattern (default \d+).
+     * - {desc} -> capture group bernama "desc" berisi .*? (non-greedy).
+     * - {*}    -> .*? (wildcard non-greedy) tanpa capture.
+     * - Teks lain diperlakukan literal dan di-escape dengan preg_quote().
+     *
+     * @return string|null regex ber-delimiter "~" + flag "s", atau null bila pattern
+     *                     tidak memuat {id} dan/atau {desc}, atau token-nya duplikat.
+     */
+    public static function buildDescriptionPatternRegex(string $pattern, string $idPattern = '\\d+'): ?string
+    {
+        if (strpos($pattern, '{id}') === false || strpos($pattern, '{desc}') === false) {
+            return null;
+        }
+
+        // Token ganda akan menghasilkan dua named group ber-nama sama, dan PCRE
+        // menolaknya ("two named subpatterns have the same name"). Tolak di sini.
+        if (substr_count($pattern, '{id}') > 1 || substr_count($pattern, '{desc}') > 1) {
+            return null;
+        }
+
+        // id_pattern diambil dari konfigurasi provider. Bila admin mengisinya dengan
+        // regex yang tidak valid atau yang membawa named group sendiri (bentrok
+        // dengan (?<id>...)), jatuh ke pola default yang aman.
+        if ($idPattern === ''
+            || preg_match('/\(\?P?<|\(\?\'/', $idPattern)
+            || !static::isValidRegexFragment($idPattern)
+        ) {
+            $idPattern = '\\d+';
+        }
+
+        $regex = static::compileDescriptionPattern($pattern, $idPattern);
+
+        // Jaring pengaman terakhir: bila gabungannya tetap gagal dikompilasi,
+        // ulangi dengan id_pattern default. Null hanya bila pattern-nya sendiri
+        // yang tidak bisa dipakai.
+        if (!static::isValidRegex($regex) && $idPattern !== '\\d+') {
+            $regex = static::compileDescriptionPattern($pattern, '\\d+');
+        }
+
+        return static::isValidRegex($regex) ? $regex : null;
+    }
+
+    /**
+     * Rangkai literal pattern + token menjadi string regex (tanpa validasi).
+     */
+    protected static function compileDescriptionPattern(string $pattern, string $idPattern): string
+    {
+        $regex = '';
+        $offset = 0;
+
+        // Pecah pattern berdasarkan token yang dikenali, escape literal di antaranya.
+        preg_match_all('/\{id\}|\{desc\}|\{\*\}/', $pattern, $matches, PREG_OFFSET_CAPTURE);
+
+        foreach ($matches[0] as $match) {
+            $token = $match[0];
+            $position = $match[1];
+
+            $literal = substr($pattern, $offset, $position - $offset);
+
+            if ($literal !== '') {
+                $regex .= preg_quote($literal, '~');
+            }
+
+            if ($token === '{id}') {
+                $regex .= '(?<id>' . $idPattern . ')';
+            } elseif ($token === '{desc}') {
+                $regex .= '(?<desc>.*?)';
+            } else {
+                $regex .= '.*?';
+            }
+
+            $offset = $position + strlen($token);
+        }
+
+        $tail = substr($pattern, $offset);
+
+        if ($tail !== '') {
+            $regex .= preg_quote($tail, '~');
+        }
+
+        return '~' . $regex . '~s';
+    }
+
+    /**
+     * Fragment regex dari konfigurasi provider valid? Warning PCRE diredam lokal.
+     */
+    protected static function isValidRegexFragment(string $fragment): bool
+    {
+        return static::isValidRegex('~^(?:' . $fragment . ')$~');
+    }
+
+    /**
+     * Regex lengkap bisa dikompilasi? Warning PCRE diredam lokal.
+     */
+    protected static function isValidRegex(?string $regex): bool
+    {
+        if ($regex === null || $regex === '') {
+            return false;
+        }
+
+        set_error_handler(static fn () => true);
+
+        try {
+            $valid = preg_match($regex, '') !== false;
+        } finally {
+            restore_error_handler();
+        }
+
+        return $valid;
+    }
+
+    /**
+     * Ekstrak map [id => deskripsi] dari body HTML memakai pattern bertoken.
+     *
+     * Bila sebuah id muncul lebih dari sekali (mis. panel merender blok desktop
+     * dan mobile dengan id sama), kemunculan PERTAMA yang dipertahankan. Isi
+     * deskripsi TIDAK dinormalisasi di sini — itu tugas normalizeDescription()
+     * di pemanggil.
+     *
+     * @return array<string, string>
+     */
+    public static function extractDescriptionsByPattern(string $body, string $pattern, string $idPattern = '\\d+'): array
+    {
+        // Pola dasar (id_pattern default) yang tidak bisa dikompilasi berarti
+        // konfigurasi pattern-nya sendiri rusak; jangan coba mencocokkan apa pun.
+        $regex = static::buildDescriptionPatternRegex($pattern, $idPattern);
+
+        if ($regex === null) {
+            return [];
+        }
+
+        set_error_handler(static fn () => true);
+
+        try {
+            $matched = preg_match_all($regex, $body, $matches, PREG_SET_ORDER);
+        } finally {
+            restore_error_handler();
+        }
+
+        if (!$matched || empty($matches)) {
+            return [];
+        }
+
+        $map = [];
+
+        foreach ($matches as $match) {
+            if (!isset($match['id'], $match['desc'])) {
+                continue;
+            }
+
+            $id = (string) $match['id'];
+            $desc = (string) $match['desc'];
+
+            if (!array_key_exists($id, $map)) {
+                $map[$id] = $desc;
+            }
+        }
+
+        return $map;
     }
 
     /**
