@@ -32,6 +32,7 @@ use App\Models\User\User;
 use App\Services\Admin\Order\OrderService;
 use Carbon\CarbonInterval;
 use Illuminate\Http\Client\Pool;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Cache;
 use Inertia\Inertia;
 
@@ -217,6 +218,23 @@ class RefillController extends Controller
                 'ip_address'          => $request->ip(),
                 'user_agent'          => $request->header('User-Agent'),
             ];
+            if (!($response instanceof Response)) {
+                // Pool mengembalikan Throwable (mis. ConnectionException) saat koneksi gagal.
+                $failedOrderIds[] = $order->id;
+                ServiceProviderResponse::create([
+                    'type'                => 'order_refill_create',
+                    'status'              => 'fail',
+                    'user_id'             => $credentials['user_id'],
+                    'order_id'            => $order->id,
+                    'service_id'          => $order->service->id,
+                    'service_provider_id' => $order->service->service_provider_id,
+                    'logs'                => [
+                        'exception' => get_class($response),
+                        'message'   => $response instanceof \Throwable ? $response->getMessage() : (string) $response,
+                    ],
+                ]);
+                continue;
+            }
             if ($response->ok() == true) {
                 $order->updated_at = now();
                 $order->save();
