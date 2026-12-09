@@ -119,6 +119,21 @@ class FetchServiceSingleController extends Controller
             $parseResponse = $config->parse_response;
             $parseTexts = isset($config->parse_text->name) ? collect($config->parse_text->name) : collect();
 
+            // Deskripsi: normalisasi + pelengkapan lewat SATU pintu, sekali untuk seluruh batch.
+            // resolveDescriptions() bisa melakukan request scrape/endpoint per-provider,
+            // jadi tidak boleh dipanggil di dalam loop per-layanan.
+            $rawDescriptions = [];
+            foreach ($services as $svc) {
+                $rawServiceId = data_get($svc, $parseResponse->id);
+                if (!$rawServiceId) continue;
+                $rawDescription = isset($parseResponse->description) ? data_get($svc, $parseResponse->description) : null;
+                $parseTexts->each(function ($item) use (&$rawDescription) {
+                    $rawDescription = str_replace($item->from, $item->to, $rawDescription ?? '');
+                });
+                $rawDescriptions[$rawServiceId] = $rawDescription;
+            }
+            $descriptionMap = app(ProviderServicesFetcher::class)->resolveDescriptions($provider, $rawDescriptions);
+
             $result = [];
             foreach ($services as $svc) {
                 $serviceId = data_get($svc, $parseResponse->id);
@@ -129,16 +144,15 @@ class FetchServiceSingleController extends Controller
                 $originalPrice = $rawPrice / $kurs;
                 $min = data_get($svc, $parseResponse->min);
                 $max = data_get($svc, $parseResponse->max);
-                $description = isset($parseResponse->description) ? data_get($svc, $parseResponse->description) : '';
+                $description = $descriptionMap[$serviceId] ?? '';
                 $type = isset($parseResponse->type) ? data_get($svc, $parseResponse->type) : 'primary';
                 $isRefill = isset($parseResponse->is_refill_support) ? data_get($svc, $parseResponse->is_refill_support) : '0';
                 $isCancel = isset($parseResponse->is_cancel_support) ? data_get($svc, $parseResponse->is_cancel_support) : '0';
 
                 // Apply parse text replacements
-                $parseTexts->each(function ($item) use (&$name, &$category, &$description) {
+                $parseTexts->each(function ($item) use (&$name, &$category) {
                     $name = str_replace($item->from, $item->to, $name);
                     $category = str_replace($item->from, $item->to, $category);
-                    $description = str_replace($item->from, $item->to, $description);
                 });
 
                 // Profit otomatis dari konfigurasi keuntungan provider (USD-ekuivalen internal).

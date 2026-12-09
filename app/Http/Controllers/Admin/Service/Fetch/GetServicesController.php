@@ -68,6 +68,21 @@ class GetServicesController extends Controller
             $result = [];
             $apiCategories = [];
 
+            // Deskripsi: normalisasi + pelengkapan lewat SATU pintu, sekali untuk seluruh batch.
+            // resolveDescriptions() bisa melakukan request scrape/endpoint per-provider,
+            // jadi tidak boleh dipanggil di dalam loop per-layanan.
+            $rawDescriptions = [];
+            foreach ($services as $svc) {
+                $rawServiceId = data_get($svc, $parseResponse->id);
+                if (!$rawServiceId) continue;
+                $rawDescription = isset($parseResponse->description) ? data_get($svc, $parseResponse->description) : null;
+                $parseTexts->each(function ($item) use (&$rawDescription) {
+                    $rawDescription = str_replace($item->from, $item->to, $rawDescription ?? '');
+                });
+                $rawDescriptions[$rawServiceId] = $rawDescription;
+            }
+            $descriptionMap = app(ProviderServicesFetcher::class)->resolveDescriptions($provider, $rawDescriptions);
+
             foreach ($services as $svc) {
                 $category = data_get($svc, $parseResponse->category) ?? 'Uncategorized';
                 $serviceId = data_get($svc, $parseResponse->id);
@@ -78,15 +93,14 @@ class GetServicesController extends Controller
                 $name = data_get($svc, $parseResponse->name);
                 $min = data_get($svc, $parseResponse->min);
                 $max = data_get($svc, $parseResponse->max);
-                $description = isset($parseResponse->description) ? data_get($svc, $parseResponse->description) : '';
+                $description = $descriptionMap[$serviceId] ?? '';
                 $type = isset($parseResponse->type) ? data_get($svc, $parseResponse->type) : 'primary';
                 $isRefill = isset($parseResponse->is_refill_support) ? data_get($svc, $parseResponse->is_refill_support) : '0';
                 $isCancel = isset($parseResponse->is_cancel_support) ? data_get($svc, $parseResponse->is_cancel_support) : '0';
 
-                $parseTexts->each(function ($item) use (&$name, &$category, &$description) {
+                $parseTexts->each(function ($item) use (&$name, &$category) {
                     $name = str_replace($item->from, $item->to, $name);
                     $category = str_replace($item->from, $item->to, $category);
-                    $description = str_replace($item->from, $item->to, $description ?? '');
                 });
 
                 if (isset($config->parse_text->type) && $type !== 'primary') {
@@ -172,7 +186,13 @@ class GetServicesController extends Controller
                 ->where('service_provider_service_id', $serviceId)->first();
 
             if ($existing) {
+                // Deskripsi hanya ditimpa bila non-kosong dan berbeda, agar kurasi admin tidak hilang.
+                $incomingDescription = (string) ($item['description'] ?? '');
+                $descriptionChanged = $incomingDescription !== ''
+                    && trim((string) $existing->description) !== trim($incomingDescription);
+
                 $hasChanges =
+                    $descriptionChanged ||
                     $existing->min != ($item['min'] ?? 0) ||
                     $existing->max != ($item['max'] ?? 0) ||
                     $existing->price != ($item['price'] ?? 0);
@@ -183,7 +203,7 @@ class GetServicesController extends Controller
                         'max'   => (float) $existing->max,
                         'price' => (float) $existing->price,
                     ];
-                    $existing->update([
+                    $updateData = [
                         'service_category_id' => $localCategoryId,
                         'original_price' => $item['original_price'] ?? 0,
                         'price'          => $item['price'] ?? 0,
@@ -191,7 +211,19 @@ class GetServicesController extends Controller
                         'min'            => $item['min'] ?? 0,
                         'max'            => $item['max'] ?? 0,
                         'is_auto_update_price' => '1',
-                    ]);
+                    ];
+                    if ($descriptionChanged) {
+                        $updateData['description'] = $incomingDescription;
+                    }
+                    $existing->update($updateData);
+                    if ($descriptionChanged) {
+                        ServiceUpdate::create([
+                            'service_id'     => $existing->id,
+                            'type'           => 'updated',
+                            'content_key'    => 'services:updates.description.description-updated',
+                            'content_params' => (object) [],
+                        ]);
+                    }
                     if ($previous['price'] != (float) ($item['price'] ?? 0)) {
                         ServiceUpdate::create([
                             'service_id'     => $existing->id,

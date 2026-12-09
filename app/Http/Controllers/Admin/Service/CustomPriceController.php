@@ -38,6 +38,7 @@ use App\Models\Service\ServiceProvider;
 use App\Models\Service\ServiceUpdate;
 use App\Models\User\UserGroup;
 use App\Services\Admin\Service\ProviderService;
+use App\Services\General\Service\ProviderServicesFetcher;
 use Illuminate\Support\Facades\Http;
 use stdClass;
 
@@ -419,6 +420,29 @@ class CustomPriceController extends Controller implements HasMiddleware
                     $filteredServices = [];
                     $credentials = [];
                     $requestedIds = array_map('trim', explode(',', $request->input('service.id', '')));
+                    // Deskripsi: normalisasi + pelengkapan lewat SATU pintu, sekali untuk seluruh batch.
+                    // resolveDescriptions() bisa melakukan request scrape/endpoint per-provider, jadi
+                    // tidak boleh dipanggil di dalam loop per-layanan. Hanya id yang akan diimpor
+                    // (sesuai filter by-id) yang disertakan.
+                    $parseTextMaps = collect($serviceProviderConfig->parse_text->name ?? []);
+                    $descriptionSearch = $parseTextMaps->pluck('from')->toArray();
+                    $descriptionReplace = $parseTextMaps->pluck('to')->toArray();
+
+                    $rawDescriptions = [];
+                    foreach ($services as $service) {
+                        $rawServiceId = data_get($service, $serviceProviderConfig->parse_response->id);
+                        if (!$rawServiceId) continue;
+                        $shouldIncludeForDescription = $request->input('type') === 'by-id'
+                            ? in_array($rawServiceId, $requestedIds)
+                            : true;
+                        if (!$shouldIncludeForDescription) continue;
+                        $rawDescription = $serviceProviderConfig->parse_response->description
+                            ? data_get($service, $serviceProviderConfig->parse_response->description)
+                            : null;
+                        $rawDescription = str_replace($descriptionSearch, $descriptionReplace, $rawDescription ?? '');
+                        $rawDescriptions[$rawServiceId] = $rawDescription;
+                    }
+                    $descriptionMap = app(ProviderServicesFetcher::class)->resolveDescriptions($serviceProvider, $rawDescriptions);
                     foreach ($services as $service) {
                         $serviceId = data_get($service, $serviceProviderConfig->parse_response->id);
                         $category = strtr(data_get($service, $serviceProviderConfig->parse_response->category), []);
@@ -430,9 +454,7 @@ class CustomPriceController extends Controller implements HasMiddleware
                             : ($profitSettings->value / 100) * $price;
                         $min = data_get($service, $serviceProviderConfig->parse_response->min);
                         $max = data_get($service, $serviceProviderConfig->parse_response->max);
-                        $description = $serviceProviderConfig->parse_response->description
-                            ? data_get($service, $serviceProviderConfig->parse_response->description)
-                            : '';
+                        $description = $descriptionMap[$serviceId] ?? '';
                         $type = $serviceProviderConfig->parse_response->type
                             ? data_get($service, $serviceProviderConfig->parse_response->type)
                             : 'primary';
@@ -453,10 +475,9 @@ class CustomPriceController extends Controller implements HasMiddleware
                             : true;
                         if ($shouldInclude) {
                             $parseTexts = collect($serviceProviderConfig->parse_text->name);
-                            $parseTexts->each(function ($item) use (&$category, &$name, &$description) {
+                            $parseTexts->each(function ($item) use (&$category, &$name) {
                                 $category = str_replace($item->from, $item->to, $category);
                                 $name = str_replace($item->from, $item->to, $name);
-                                $description = str_replace($item->from, $item->to, $description);
                             });
                             if ($type !== 'primary') {
                                 $types = get_object_vars($serviceProviderConfig->parse_text->type ?? new stdClass());

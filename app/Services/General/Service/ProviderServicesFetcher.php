@@ -272,6 +272,71 @@ class ProviderServicesFetcher
     }
 
     /**
+     * Normalisasi + lengkapi deskripsi layanan provider dalam SATU tempat.
+     *
+     * Pintu tunggal ini dipakai semua jalur fetch admin (cron job, tombol sync,
+     * preview/import) agar tidak ada lagi logika normalisasi yang diduplikasi dan
+     * tidak perlu tombol "sync deskripsi" terpisah.
+     *
+     * Sumber ke-3 di descriptionsForIds() (memanggil ulang fetch()) SENGAJA
+     * dilewati di sini: pada titik ini data layanan sudah didapat dari fetch(),
+     * jadi memanggilnya lagi hanya membuang satu request HTTP tanpa hasil baru.
+     * Karena itu sumber tambahan hanya dicoba bila scrape atau endpoint aktif.
+     *
+     * @param  ServiceProvider $serviceProvider
+     * @param  array<int|string, string|null> $rawDescriptions  map [service_provider_service_id => deskripsi mentah]
+     * @return array<int|string, string>  map [id => deskripsi non-empty yang sudah dinormalisasi]
+     */
+    public function resolveDescriptions(ServiceProvider $serviceProvider, array $rawDescriptions): array
+    {
+        $config = optional(
+            $serviceProvider->serviceProviderConfiguration->services_configuration
+        );
+
+        $resolved = [];
+        $missing = [];
+
+        foreach ($rawDescriptions as $id => $rawDescription) {
+            $normalized = $this->normalizeDescription(
+                is_string($rawDescription) ? $rawDescription : null
+            );
+
+            if ($normalized !== null) {
+                $resolved[$id] = $normalized;
+                continue;
+            }
+
+            // Kosong setelah normalisasi -> catat untuk dicoba dari sumber tambahan.
+            $missing[] = $id;
+        }
+
+        // Hanya panggil sumber tambahan bila memang diaktifkan provider. Bila scrape
+        // & endpoint mati, descriptionsForIds() akan jatuh ke fetch() (request dobel).
+        if (empty($missing)
+            || (empty($config->descriptions_scrape->enabled)
+                && empty($config->descriptions_endpoint->enabled))
+        ) {
+            return $resolved;
+        }
+
+        try {
+            $extra = $this->descriptionsForIds($serviceProvider, $missing);
+
+            foreach ($extra as $id => $description) {
+                // descriptionsForIds() sudah menormalisasi, tapi tetap jaga agar
+                // hasil null (mis. sumber mengembalikan teks kosong) tidak masuk.
+                if (is_string($description) && trim($description) !== '') {
+                    $resolved[$id] = $description;
+                }
+            }
+        } catch (\Throwable $e) {
+            // Non-fatal: kegagalan sumber tambahan tidak boleh menggagalkan fetch.
+        }
+
+        return $resolved;
+    }
+
+    /**
      * Isi deskripsi yang masih kosong dari sumber per-layanan, urut prioritas:
      * 1. Endpoint standar Perfect Panel: GET {base}/services/get-service-description/{id} (JSON).
      * 2. Scrape JSON inline halaman services (config descriptions_scrape) — untuk panel non-Perfect-Panel.

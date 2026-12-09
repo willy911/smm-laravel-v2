@@ -106,6 +106,22 @@ class FetchServiceCatOnCatController extends Controller
             $inserted = 0;
             $updated = 0;
 
+            // Deskripsi: normalisasi + pelengkapan lewat SATU pintu, sekali untuk seluruh batch.
+            // Filter kategori disamakan dengan loop utama agar layanan yang tidak diimpor
+            // tidak ikut memicu request deskripsi.
+            $rawDescriptions = [];
+            foreach ($services as $svc) {
+                if (data_get($svc, $parseResponse->category) !== $categoryApi) continue;
+                $rawServiceId = data_get($svc, $parseResponse->id);
+                if (!$rawServiceId) continue;
+                $rawDescription = isset($parseResponse->description) ? data_get($svc, $parseResponse->description) : null;
+                $parseTexts->each(function ($item) use (&$rawDescription) {
+                    $rawDescription = str_replace($item->from, $item->to, $rawDescription ?? '');
+                });
+                $rawDescriptions[$rawServiceId] = $rawDescription;
+            }
+            $descriptionMap = app(ProviderServicesFetcher::class)->resolveDescriptions($provider, $rawDescriptions);
+
             foreach ($services as $svc) {
                 $category = data_get($svc, $parseResponse->category);
                 if ($category !== $categoryApi) continue;
@@ -118,14 +134,13 @@ class FetchServiceCatOnCatController extends Controller
                 $name = data_get($svc, $parseResponse->name);
                 $min = data_get($svc, $parseResponse->min);
                 $max = data_get($svc, $parseResponse->max);
-                $description = isset($parseResponse->description) ? data_get($svc, $parseResponse->description) : '';
+                $description = $descriptionMap[$serviceId] ?? '';
                 $type = isset($parseResponse->type) ? data_get($svc, $parseResponse->type) : 'primary';
                 $isRefill = isset($parseResponse->is_refill_support) ? data_get($svc, $parseResponse->is_refill_support) : '0';
                 $isCancel = isset($parseResponse->is_cancel_support) ? data_get($svc, $parseResponse->is_cancel_support) : '0';
 
-                $parseTexts->each(function ($item) use (&$name, &$description) {
+                $parseTexts->each(function ($item) use (&$name) {
                     $name = str_replace($item->from, $item->to, $name);
-                    $description = str_replace($item->from, $item->to, $description ?? '');
                 });
 
                 if (isset($config->parse_text->type) && $type !== 'primary') {
@@ -139,14 +154,25 @@ class FetchServiceCatOnCatController extends Controller
                 if ($existing) {
                     $previousPrice = (float) $existing->price;
                     $newPrice = $originalPrice + $profit;
-                    $existing->update([
+
+                    $updates = [
                         'original_price' => $originalPrice,
                         'price'          => $newPrice,
                         'profit'         => $profit,
                         'min'            => $min,
                         'max'            => $max,
                         'is_auto_update_price' => '1',
-                    ]);
+                    ];
+
+                    // Jangan timpa deskripsi yang sudah ada dengan hasil kosong.
+                    $descriptionChanged = false;
+                    if ($description !== '' && trim((string) $existing->description) !== trim((string) $description)) {
+                        $updates['description'] = $description;
+                        $descriptionChanged = true;
+                    }
+
+                    $existing->update($updates);
+
                     if ($previousPrice != $newPrice) {
                         ServiceUpdate::create([
                             'service_id'     => $existing->id,
@@ -159,6 +185,15 @@ class FetchServiceCatOnCatController extends Controller
                                 'to'   => $newPrice,
                                 'type' => 'currency',
                             ],
+                        ]);
+                    }
+
+                    if ($descriptionChanged) {
+                        ServiceUpdate::create([
+                            'service_id'     => $existing->id,
+                            'type'           => 'updated',
+                            'content_key'    => 'services:updates.description.description-updated',
+                            'content_params' => (object) [],
                         ]);
                     }
                     $updated++;
