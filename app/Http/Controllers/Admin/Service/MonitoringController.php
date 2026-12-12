@@ -44,6 +44,7 @@ class MonitoringController extends Controller
 {
     public function __invoke(Request $request)
     {
+        abort_unless(auth('admin')->user()->hasRole('service.access'), 403);
         $countOrders = Order::where('status', 'completed')->count();
         if ($request->has('page')) {
             $applyFilters = function ($query) use ($request, $countOrders) {

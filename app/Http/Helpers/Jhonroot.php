@@ -98,7 +98,7 @@ function format_amount($i)
 function generate_deposit_payment_gateway_payment_id()
 {
 	for ($i = 0; $i < 100; $i++) {
-		$depositPaymentGatewayRefID = date('YmdHis') . str_pad(rand(0, 99999), 4, '0', STR_PAD_LEFT);
+		$depositPaymentGatewayRefID = (string) Str::ulid();
 		if (Deposit::where('payment_gateway_payment_id', $depositPaymentGatewayRefID)->first() == true) continue;
 		break;
 	}

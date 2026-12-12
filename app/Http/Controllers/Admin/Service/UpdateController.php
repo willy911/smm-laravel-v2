@@ -23,6 +23,7 @@ class UpdateController extends Controller
 
     public function __invoke(Request $request)
     {
+        abort_unless(auth('admin')->user()->hasRole('service.access'), 403);
         if ($request->has('page')) {
             $tableItems = ServiceUpdate::has('service')->with([
                 'service',

@@ -30,14 +30,14 @@ class MassOrder implements ValidationRule
             if (count($inputs) <> 2) {
                 $fail('- <b>:Attribute</b> must be in a valid format, for example: <b>username,100</b>.');
             }
-            if (isset($inputs[1]) && !is_numeric($inputs[1])) {
-                $fail('- <b>Jumlah</b> wajib berupa angka.');
+            if (isset($inputs[1]) && !preg_match('/^-?\d+$/', trim($inputs[1]))) {
+                $fail('- <b>Jumlah</b> wajib berupa angka bulat.');
             }
             if (isset($encountered[escape_input($inputs[0]) . ',' . ($inputs[1] ?? 0)])) {
                 $fail('- <b>' . escape_input($inputs[0]) . ',' . $inputs[1] . '</b> sudah ada di daftar target & jumlah.');
             }
             $encountered[escape_input($inputs[0]) . ',' . ($inputs[1] ?? 0)] = true;
-            if (request()->input('service.id') && isset($inputs[1]) && is_numeric($inputs[1])) {
+            if (request()->input('service.id') && isset($inputs[1]) && preg_match('/^-?\d+$/', trim($inputs[1]))) {
                 $checkService = $service = Service::find(request()->input('service.id'));
                 if ($checkService && $inputs[1] < $service->min) {
                     $fail('- <b>Jumlah</b> minimal bernilai ' . $service->min . '.');

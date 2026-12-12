@@ -96,6 +96,17 @@ return [
                 'server_key'     => '',
                 'prefix_callback_url' => ''
             ],
+            'flazpay' => [
+                'merchant_id'     => '',
+                'client_id'       => '',
+                'client_secret'   => '',
+                'prefix_callback_url' => ''
+            ],
+            'cryptomus' => [
+                'payment_key'     => '',
+                'merchant_uuid'   => '',
+                'prefix_callback_url' => ''
+            ],
         ]),
         'api' => json_encode([
             'base_url'    => 'https://jhonroot.dev',

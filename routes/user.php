@@ -43,8 +43,8 @@ Route::prefix('auth')->name('auth.')->middleware('guest')->group(function () {
     if (website_config('menu')->user->auth->reset_password->enabled === '1') {
         Route::get('forgot-password', [\App\Http\Controllers\User\Auth\PasswordResetController::class, 'createRequest'])->name('password.request');
         Route::post('forgot-password', [\App\Http\Controllers\User\Auth\PasswordResetController::class, 'storeRequest'])->middleware(['precognitive']);
-        Route::get('reset-password/{userPasswordReset:token}', [\App\Http\Controllers\User\Auth\PasswordResetController::class, 'createReset'])->name('password.reset');
-        Route::post('reset-password/{userPasswordReset:token}', [\App\Http\Controllers\User\Auth\PasswordResetController::class, 'storeReset'])->middleware(['precognitive'])->name('password.store');
+        Route::get('reset-password/{token}', [\App\Http\Controllers\User\Auth\PasswordResetController::class, 'createReset'])->middleware('throttle:5,1')->name('password.reset');
+        Route::post('reset-password/{token}', [\App\Http\Controllers\User\Auth\PasswordResetController::class, 'storeReset'])->middleware(['precognitive'])->middleware('throttle:5,1')->name('password.store');
     }
 
     Route::get('signin', [\App\Http\Controllers\User\Auth\SigninController::class, 'create'])->name('signin');

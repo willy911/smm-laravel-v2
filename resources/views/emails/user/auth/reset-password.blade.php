@@ -36,7 +36,7 @@
                                                                     <tr>
                                                                         <td>
                                                                             <a href="{{ route('user.auth.password.reset', [
-                                                                                'userPasswordReset' => $props->token,
+                                                                                'token' => $props->token,
                                                                             ]) }}"
                                                                                 class="button button-primary"
                                                                                 target="_blank"
@@ -77,7 +77,7 @@
                                                         please click the link below:
                                                         <span>
                                                             <a href="{{ route('user.auth.password.reset', [
-                                                                'userPasswordReset' => $props->token,
+                                                                'token' => $props->token,
                                                             ]) }}"
                                                                 style="color: #004869;">
                                                                 Reset Password

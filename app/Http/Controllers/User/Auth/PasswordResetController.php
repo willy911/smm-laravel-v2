@@ -24,8 +24,10 @@ use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\RateLimiter;
 use App\Models\User\UserRecoveryPasswordEmail;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Validation\Rule;
+use Illuminate\Support\Str;
 
 class PasswordResetController extends Controller
 {
@@ -37,8 +39,8 @@ class PasswordResetController extends Controller
     public function storeRequest(ForgotPasswordRequest $request)
     {
         if (!$request->ajax()) return abort('404');
-        if (!RateLimiter::attempt('limit: ' . $request->ip(), 1, function () {}, 30)) {
-            $seconds = RateLimiter::availableIn('limit: ' . $request->ip());
+        if (!RateLimiter::attempt('limit:' . $request->ip(), 1, function () {}, 30)) {
+            $seconds = RateLimiter::availableIn('limit:' . $request->ip());
             return back()->with('responseError', __('common.toast.throttle', ['seconds' => $seconds]));
         }
         $user = User::where([
@@ -47,18 +49,16 @@ class PasswordResetController extends Controller
             ['status', '1']
         ])->first();
         if (!$user) {
-            return back()->with('responseError', __('auth.toast.user_not_found'));
+            return back()->with('responseSuccess', __('auth.toast.reset_email_sent'));
         }
-        $token = md5($user->email . '-' . $user->username . '-' . rand(1, 99999));
-        $checkRecoveryPasswordEmail = $recoveryPasswordEmail = UserPasswordReset::where('user_id', $user->id)->first();
-        if (!$checkRecoveryPasswordEmail) {
-            $insertRecoveryPasswordEmail = $recoveryPasswordEmail = UserPasswordReset::create([
-                'user_id' => $user->id,
-                'token'   => $token
-            ]);
-        } else {
-            $token = $recoveryPasswordEmail->token;
-        }
+        $token = Str::random(64);
+        UserPasswordReset::updateOrCreate(
+            ['user_id' => $user->id],
+            [
+                'token'      => hash('sha256', $token),
+                'created_at' => now(),
+            ]
+        );
         Mail::to($user->email)->queue(new SendResetPasswordLink((object) [
             'user'  => $user,
             'token' => $token
@@ -66,30 +66,61 @@ class PasswordResetController extends Controller
         return back()->with('responseSuccess', __('auth.toast.reset_email_sent'));
     }
 
-    public function createReset(UserPasswordReset $userPasswordReset)
+    public function createReset(string $token)
     {
+        $userPasswordReset = $this->resolveResetToken($token);
+        if (!$userPasswordReset) {
+            return to_route('user.auth.password.request')->with('responseError', __('auth.toast.failed'));
+        }
+
         return inertia('user/auth/reset-password', [
             'pageProps' => [
                 'user'  => $userPasswordReset->user,
-                'token' => $userPasswordReset->token
+                'token' => $token
             ]
         ]);
     }
 
-    public function storeReset(ResetPasswordRequest $request, UserPasswordReset $userPasswordReset)
+    public function storeReset(ResetPasswordRequest $request, string $token)
     {
-        $userPasswordReset->user->update([
-            'password'   => escape_input(Hash::make($request->input('user.new_password'))),
-        ]);
+        $userPasswordReset = $this->resolveResetToken($token);
+        if (!$userPasswordReset) {
+            return to_route('user.auth.password.request')->with('responseError', __('auth.toast.failed'));
+        }
+
+        $user = $userPasswordReset->user;
+        $user->forceFill([
+            'password'       => escape_input(Hash::make($request->input('user.new_password'))),
+            'remember_token' => Str::random(60),
+        ])->save();
         $userPasswordReset->delete();
+        if (config('session.driver') === 'database') {
+            DB::table('sessions')->where('user_id', $user->id)->delete();
+        }
         $insertActivityLog = UserActivityLog::create([
-            'user_id'     => $userPasswordReset->user->id,
+            'user_id'     => $user->id,
             'ip_address'  => $request->ip(),
             'user_agent'  => $request->header('User-Agent'),
             'content_key'    => 'auth:log.update-password',
             'content_params' => (object) [],
         ]);
         return to_route('user.auth.signin')->with('responseSuccess', __('auth.toast.update_password'));
+    }
+
+    private function resolveResetToken(string $token): ?UserPasswordReset
+    {
+        $userPasswordReset = UserPasswordReset::where('token', hash('sha256', $token))->firstOrFail();
+
+        $createdAt = $userPasswordReset->created_at
+            ? Carbon::parse((string) $userPasswordReset->created_at)
+            : null;
+        if (!$createdAt || $createdAt->copy()->addMinutes(60)->isPast()) {
+            $userPasswordReset->delete();
+
+            return null;
+        }
+
+        return $userPasswordReset;
     }
 }
 
@@ -100,7 +131,7 @@ class ForgotPasswordRequest extends FormRequest
         return [
             'user.email' => [
                 'required',
-                Rule::exists('users', 'email')->whereNotNull('email_verified_at')->where('status', '1')
+                'email:rfc'
             ],
         ];
     }
@@ -119,7 +150,7 @@ class ResetPasswordRequest extends FormRequest
     public function rules(Request $request)
     {
         return [
-            'user.new_password' => ['required', 'regex:/^[\w\d\p{P}\p{S}]+$/u', 'min:5', 'max:20'],
+            'user.new_password' => ['required', 'regex:/^[\w\d\p{P}\p{S}]+$/u', 'min:8', 'max:20'],
         ];
     }
 

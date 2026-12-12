@@ -12,6 +12,7 @@ use App\Models\User\UserBalanceLog;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 /*
 |--------------------------------------------------------------------------
@@ -65,14 +66,17 @@ Route::post(website_config('payment_gateway')->paydisini->prefix_callback_url, f
                 $deposit = Deposit::with('user')->whereKey($checkDeposit->id)->lockForUpdate()->first();
                 if (!$deposit || $deposit->status != 'pending') return;
 
+                $lockedUser = User::whereKey($deposit->user_id)->lockForUpdate()->first();
+                if (!$lockedUser) return;
+
                 $deposit->update([
                     'status' => $status
                 ]);
 
                 if ($status == 'success') {
-                    $initialBalance = $deposit->user->balance;
+                    $initialBalance = $lockedUser->balance;
                     $finalBalance = $initialBalance + $deposit->total_balance;
-                    $deposit->user->update([
+                    $lockedUser->update([
                         'balance' => $finalBalance,
                     ]);
                     UserBalanceLog::create([
@@ -85,22 +89,24 @@ Route::post(website_config('payment_gateway')->paydisini->prefix_callback_url, f
                         'content_key'     => 'deposits:log.process-successful',
                         'content_params'  => (object) ['deposit_id' => $deposit->id],
                     ]);
-                    if ($deposit->user->upline) {
+                    $upline = $lockedUser->upline;
+                    $lockedUpline = $upline ? User::whereKey($upline->id)->lockForUpdate()->first() : null;
+                    if ($lockedUpline) {
                         $commissionAmount = ((website_config('affiliate')->commission / 100) * $deposit->amount);
-                        $initialCommission = $deposit->user->upline->commission;
+                        $initialCommission = $lockedUpline->commission;
                         $finalCommission = $initialCommission + $commissionAmount;
-                        $deposit->user->upline->update([
+                        $lockedUpline->update([
                             'commission' => $finalCommission,
                         ]);
                         UserBalanceLog::create([
-                            'user_id'         => $deposit->user->upline->id,
+                            'user_id'         => $lockedUpline->id,
                             'type'            => 'credit',
                             'category'        => 'commission',
                             'amount'          => $commissionAmount,
                             'initial_balance' => $initialCommission,
                             'final_balance'   => $finalCommission,
                             'content_key'     => 'affiliate:log.commission-received',
-                            'content_params'  => (object) ['amount' => $commissionAmount, 'user' => $deposit->user->full_name],
+                            'content_params'  => (object) ['amount' => $commissionAmount, 'user' => $lockedUser->full_name],
                         ]);
                     }
                 }
@@ -120,7 +126,22 @@ Route::post(website_config('payment_gateway')->paydisini->prefix_callback_url, f
 Route::post(website_config('payment_gateway')->tripay->prefix_callback_url, function (Request $request) use ($gate) {
     $gate((string) website_config('payment_gateway')->tripay->prefix_callback_url);
 
-    $response = json_decode(file_get_contents("php://input"), true);
+    $rawBody = file_get_contents('php://input');
+    if (!is_string($rawBody) || $rawBody === '') {
+        $rawBody = (string) $request->getContent();
+    }
+    $tripayPrivateKey = (string) (website_config('payment_gateway')->tripay->private_key ?? '');
+    $tripaySignature = (string) $request->header('X-Callback-Signature', '');
+    $expectedTripaySignature = hash_hmac('sha256', $rawBody, $tripayPrivateKey);
+    if ($tripayPrivateKey === '' || $tripaySignature === '' || !hash_equals($expectedTripaySignature, $tripaySignature)) {
+        Log::warning('Tripay callback signature verification failed.', [
+            'has_private_key' => $tripayPrivateKey !== '',
+            'has_signature' => $tripaySignature !== '',
+        ]);
+        return response()->json(['success' => false], 403, [], JSON_PRETTY_PRINT);
+    }
+
+    $response = json_decode($rawBody, true);
     if (!is_array($response)) {
         return response()->json(['success' => false], 400, [], JSON_PRETTY_PRINT);
     }
@@ -136,19 +157,30 @@ Route::post(website_config('payment_gateway')->tripay->prefix_callback_url, func
         if ($response['status'] == 'EXPIRED') $status = 'expired';
         if ($response['status'] == 'FAILED') $status = 'canceled';
 
+        if ($status === 'success' && array_key_exists('amount', $response) && $response['amount'] !== null && (float) $checkDeposit->kurs_rate > 0) {
+            $expectedIdr = intval($checkDeposit->total_payment * $checkDeposit->kurs_rate);
+            if (!is_numeric($response['amount']) || (int) round((float) $response['amount']) !== $expectedIdr) {
+                Log::warning('Tripay callback nominal mismatch.', ['deposit_id' => $checkDeposit->id]);
+                return response()->json(['success' => false], 200, [], JSON_PRETTY_PRINT);
+            }
+        }
+
         if ($status != 'pending') {
             DB::transaction(function () use ($checkDeposit, $status) {
                 $deposit = Deposit::with('user')->whereKey($checkDeposit->id)->lockForUpdate()->first();
                 if (!$deposit || $deposit->status != 'pending') return;
+
+                $lockedUser = User::whereKey($deposit->user_id)->lockForUpdate()->first();
+                if (!$lockedUser) return;
 
                 $deposit->update([
                     'status' => $status
                 ]);
 
                 if ($status == 'success') {
-                    $initialBalance = $deposit->user->balance;
+                    $initialBalance = $lockedUser->balance;
                     $finalBalance = $initialBalance + $deposit->total_balance;
-                    $deposit->user->update([
+                    $lockedUser->update([
                         'balance' => $finalBalance,
                     ]);
                     UserBalanceLog::create([
@@ -161,22 +193,24 @@ Route::post(website_config('payment_gateway')->tripay->prefix_callback_url, func
                         'content_key'     => 'deposits:log.process-successful',
                         'content_params'  => (object) ['deposit_id' => $deposit->id],
                     ]);
-                    if ($deposit->user->upline) {
+                    $upline = $lockedUser->upline;
+                    $lockedUpline = $upline ? User::whereKey($upline->id)->lockForUpdate()->first() : null;
+                    if ($lockedUpline) {
                         $commissionAmount = ((website_config('affiliate')->commission / 100) * $deposit->amount);
-                        $initialCommission = $deposit->user->upline->commission;
+                        $initialCommission = $lockedUpline->commission;
                         $finalCommission = $initialCommission + $commissionAmount;
-                        $deposit->user->upline->update([
+                        $lockedUpline->update([
                             'commission' => $finalCommission,
                         ]);
                         UserBalanceLog::create([
-                            'user_id'         => $deposit->user->upline->id,
+                            'user_id'         => $lockedUpline->id,
                             'type'            => 'credit',
                             'category'        => 'commission',
                             'amount'          => $commissionAmount,
                             'initial_balance' => $initialCommission,
                             'final_balance'   => $finalCommission,
                             'content_key'     => 'affiliate:log.commission-received',
-                            'content_params'  => (object) ['amount' => $commissionAmount, 'user' => $deposit->user->full_name],
+                            'content_params'  => (object) ['amount' => $commissionAmount, 'user' => $lockedUser->full_name],
                         ]);
                     }
                 }
@@ -196,9 +230,28 @@ Route::post(website_config('payment_gateway')->tripay->prefix_callback_url, func
 Route::post(website_config('payment_gateway')->tokopay->prefix_callback_url, function (Request $request) use ($gate) {
     $gate((string) website_config('payment_gateway')->tokopay->prefix_callback_url);
 
-    $response = json_decode(file_get_contents("php://input"), true);
+    $rawBody = file_get_contents('php://input');
+    if (!is_string($rawBody) || $rawBody === '') {
+        $rawBody = (string) $request->getContent();
+    }
+    $response = json_decode($rawBody, true);
     if (!is_array($response)) {
         return response()->json(['success' => false], 400, [], JSON_PRETTY_PRINT);
+    }
+
+    $tokopayMerchantId = (string) (website_config('payment_gateway')->tokopay->merchant_id ?? '');
+    $tokopaySecretKey = (string) (website_config('payment_gateway')->tokopay->secret_key ?? '');
+    $tokopayReffId = (string) ($response['reff_id'] ?? '');
+    // VERIFIKASI OPERATOR: konfirmasi sekali terhadap payload callback Tokopay asli sebelum deploy — bila Tokopay tidak mengirim field signature, sesuaikan dengan dokumentasi resmi.
+    if ($tokopaySecretKey !== '') {
+        $expectedTokopaySignature = md5($tokopayMerchantId . ':' . $tokopaySecretKey . ':' . $tokopayReffId);
+        $providedTokopaySignature = (string) ($response['signature'] ?? '');
+        if ($providedTokopaySignature === '' || !hash_equals($expectedTokopaySignature, $providedTokopaySignature)) {
+            Log::warning('Tokopay callback signature verification failed.', [
+                'has_signature' => $providedTokopaySignature !== '',
+            ]);
+            return response()->json(['success' => false], 403, [], JSON_PRETTY_PRINT);
+        }
     }
 
     $checkDeposit = Deposit::with('user')->where([
@@ -213,19 +266,30 @@ Route::post(website_config('payment_gateway')->tokopay->prefix_callback_url, fun
         if ($response['status'] == 'Canceled') $status = 'canceled';
         if ($response['status'] == 'Expired') $status = 'expired';
 
+        if ($status === 'success' && array_key_exists('nominal', $response) && $response['nominal'] !== null && $response['nominal'] !== '' && (float) $checkDeposit->kurs_rate > 0) {
+            $expectedIdr = intval($checkDeposit->total_payment * $checkDeposit->kurs_rate);
+            if (!is_numeric($response['nominal']) || (int) round((float) $response['nominal']) !== $expectedIdr) {
+                Log::warning('Tokopay callback nominal mismatch.', ['deposit_id' => $checkDeposit->id]);
+                return response()->json(['success' => false], 200, [], JSON_PRETTY_PRINT);
+            }
+        }
+
         if ($status != 'pending') {
             DB::transaction(function () use ($checkDeposit, $status) {
                 $deposit = Deposit::with('user')->whereKey($checkDeposit->id)->lockForUpdate()->first();
                 if (!$deposit || $deposit->status != 'pending') return;
+
+                $lockedUser = User::whereKey($deposit->user_id)->lockForUpdate()->first();
+                if (!$lockedUser) return;
 
                 $deposit->update([
                     'status' => $status
                 ]);
 
                 if ($status == 'success') {
-                    $initialBalance = $deposit->user->balance;
+                    $initialBalance = $lockedUser->balance;
                     $finalBalance = $initialBalance + $deposit->total_balance;
-                    $deposit->user->update([
+                    $lockedUser->update([
                         'balance' => $finalBalance,
                     ]);
                     UserBalanceLog::create([
@@ -238,22 +302,24 @@ Route::post(website_config('payment_gateway')->tokopay->prefix_callback_url, fun
                         'content_key'     => 'deposits:log.process-successful',
                         'content_params'  => (object) ['deposit_id' => $deposit->id],
                     ]);
-                    if ($deposit->user->upline) {
+                    $upline = $lockedUser->upline;
+                    $lockedUpline = $upline ? User::whereKey($upline->id)->lockForUpdate()->first() : null;
+                    if ($lockedUpline) {
                         $commissionAmount = ((website_config('affiliate')->commission / 100) * $deposit->amount);
-                        $initialCommission = $deposit->user->upline->commission;
+                        $initialCommission = $lockedUpline->commission;
                         $finalCommission = $initialCommission + $commissionAmount;
-                        $deposit->user->upline->update([
+                        $lockedUpline->update([
                             'commission' => $finalCommission,
                         ]);
                         UserBalanceLog::create([
-                            'user_id'         => $deposit->user->upline->id,
+                            'user_id'         => $lockedUpline->id,
                             'type'            => 'credit',
                             'category'        => 'commission',
                             'amount'          => $commissionAmount,
                             'initial_balance' => $initialCommission,
                             'final_balance'   => $finalCommission,
                             'content_key'     => 'affiliate:log.commission-received',
-                            'content_params'  => (object) ['amount' => $commissionAmount, 'user' => $deposit->user->full_name],
+                            'content_params'  => (object) ['amount' => $commissionAmount, 'user' => $lockedUser->full_name],
                         ]);
                     }
                 }
@@ -297,13 +363,15 @@ Route::post(website_config('payment_gateway')->flazpay->prefix_callback_url, fun
         DB::transaction(function () use ($uniqueCode, $status) {
             $deposit = Deposit::with('user')->where('payment_gateway_payment_token', $uniqueCode)->lockForUpdate()->first();
             if (!$deposit || $deposit->status != 'pending') return;
+            $lockedUser = User::whereKey($deposit->user_id)->lockForUpdate()->first();
+            if (!$lockedUser) return;
             $deposit->update([
                 'status' => $status
             ]);
             if ($status == 'success') {
-                $initialBalance = $deposit->user->balance;
+                $initialBalance = $lockedUser->balance;
                 $finalBalance = $initialBalance + $deposit->total_balance;
-                $deposit->user->update([
+                $lockedUser->update([
                     'balance' => $finalBalance,
                 ]);
                 UserBalanceLog::create([
@@ -316,22 +384,24 @@ Route::post(website_config('payment_gateway')->flazpay->prefix_callback_url, fun
                     'content_key'     => 'deposits:log.process-successful',
                     'content_params'  => (object) ['deposit_id' => $deposit->id],
                 ]);
-                if ($deposit->user->upline) {
+                $upline = $lockedUser->upline;
+                $lockedUpline = $upline ? User::whereKey($upline->id)->lockForUpdate()->first() : null;
+                if ($lockedUpline) {
                     $commissionAmount = ((website_config('affiliate')->commission / 100) * $deposit->amount);
-                    $initialCommission = $deposit->user->upline->commission;
+                    $initialCommission = $lockedUpline->commission;
                     $finalCommission = $initialCommission + $commissionAmount;
-                    $deposit->user->upline->update([
+                    $lockedUpline->update([
                         'commission' => $finalCommission,
                     ]);
                     UserBalanceLog::create([
-                        'user_id'         => $deposit->user->upline->id,
+                        'user_id'         => $lockedUpline->id,
                         'type'            => 'credit',
                         'category'        => 'commission',
                         'amount'          => $commissionAmount,
                         'initial_balance' => $initialCommission,
                         'final_balance'   => $finalCommission,
                         'content_key'     => 'affiliate:log.commission-received',
-                        'content_params'  => (object) ['amount' => $commissionAmount, 'user' => $deposit->user->full_name],
+                        'content_params'  => (object) ['amount' => $commissionAmount, 'user' => $lockedUser->full_name],
                     ]);
                 }
             }
@@ -346,9 +416,29 @@ Route::post(website_config('payment_gateway')->flazpay->prefix_callback_url, fun
 Route::post(website_config('payment_gateway')->midtrans->prefix_callback_url, function (Request $request) use ($gate) {
     $gate((string) website_config('payment_gateway')->midtrans->prefix_callback_url);
 
-    $response = json_decode(file_get_contents("php://input"), true);
+    $rawBody = file_get_contents('php://input');
+    if (!is_string($rawBody) || $rawBody === '') {
+        $rawBody = (string) $request->getContent();
+    }
+    $response = json_decode($rawBody, true);
     if (!is_array($response)) {
         return response()->json(['success' => false], 400, [], JSON_PRETTY_PRINT);
+    }
+
+    $midtransServerKey = (string) (website_config('payment_gateway')->midtrans->server_key ?? '');
+    $midtransOrderId = $response['order_id'] ?? null;
+    $midtransStatusCode = $response['status_code'] ?? null;
+    $midtransGrossAmount = $response['gross_amount'] ?? null;
+    $midtransSignature = $response['signature_key'] ?? null;
+    $expectedMidtransSignature = $midtransOrderId !== null && $midtransStatusCode !== null && $midtransGrossAmount !== null
+        ? hash('sha512', (string) $midtransOrderId . (string) $midtransStatusCode . (string) $midtransGrossAmount . $midtransServerKey)
+        : '';
+    if ($midtransServerKey === '' || $midtransOrderId === null || $midtransOrderId === '' || $midtransStatusCode === null || $midtransStatusCode === '' || $midtransGrossAmount === null || $midtransGrossAmount === '' || !is_string($midtransSignature) || $midtransSignature === '' || !hash_equals($expectedMidtransSignature, $midtransSignature)) {
+        Log::warning('Midtrans callback signature verification failed.', [
+            'has_server_key' => $midtransServerKey !== '',
+            'has_signature' => is_string($midtransSignature) && $midtransSignature !== '',
+        ]);
+        return response()->json(['success' => false], 403, [], JSON_PRETTY_PRINT);
     }
 
     $checkDeposit = Deposit::with('user')->where([
@@ -364,19 +454,36 @@ Route::post(website_config('payment_gateway')->midtrans->prefix_callback_url, fu
         if ($response['transaction_status'] == 'cancel') $status = 'canceled';
         if ($response['transaction_status'] == 'deny') $status = 'canceled';
 
+        if (($response['transaction_status'] ?? null) === 'capture' && isset($response['fraud_status']) && $response['fraud_status'] !== 'accept') {
+            Log::warning('Midtrans callback capture fraud_status rejected.', ['deposit_id' => $checkDeposit->id]);
+            return response()->json(['success' => false], 200, [], JSON_PRETTY_PRINT);
+        }
+
+        if ($status === 'success' && array_key_exists('gross_amount', $response) && $response['gross_amount'] !== null && $response['gross_amount'] !== '' && (float) $checkDeposit->kurs_rate > 0) {
+            $expectedIdr = intval($checkDeposit->total_payment * $checkDeposit->kurs_rate);
+            $receivedIdr = (int) round((float) ($response['gross_amount'] ?? 0));
+            if (!is_numeric($response['gross_amount']) || $receivedIdr !== $expectedIdr) {
+                Log::warning('Midtrans callback nominal mismatch.', ['deposit_id' => $checkDeposit->id]);
+                return response()->json(['success' => false], 200, [], JSON_PRETTY_PRINT);
+            }
+        }
+
         if ($status != 'pending') {
             DB::transaction(function () use ($checkDeposit, $status) {
                 $deposit = Deposit::with('user')->whereKey($checkDeposit->id)->lockForUpdate()->first();
                 if (!$deposit || $deposit->status != 'pending') return;
+
+                $lockedUser = User::whereKey($deposit->user_id)->lockForUpdate()->first();
+                if (!$lockedUser) return;
 
                 $deposit->update([
                     'status' => $status
                 ]);
 
                 if ($status == 'success') {
-                    $initialBalance = $deposit->user->balance;
+                    $initialBalance = $lockedUser->balance;
                     $finalBalance = $initialBalance + $deposit->total_balance;
-                    $deposit->user->update([
+                    $lockedUser->update([
                         'balance' => $finalBalance,
                     ]);
                     UserBalanceLog::create([
@@ -389,22 +496,24 @@ Route::post(website_config('payment_gateway')->midtrans->prefix_callback_url, fu
                         'content_key'     => 'deposits:log.process-successful',
                         'content_params'  => (object) ['deposit_id' => $deposit->id],
                     ]);
-                    if ($deposit->user->upline) {
+                    $upline = $lockedUser->upline;
+                    $lockedUpline = $upline ? User::whereKey($upline->id)->lockForUpdate()->first() : null;
+                    if ($lockedUpline) {
                         $commissionAmount = ((website_config('affiliate')->commission / 100) * $deposit->amount);
-                        $initialCommission = $deposit->user->upline->commission;
+                        $initialCommission = $lockedUpline->commission;
                         $finalCommission = $initialCommission + $commissionAmount;
-                        $deposit->user->upline->update([
+                        $lockedUpline->update([
                             'commission' => $finalCommission,
                         ]);
                         UserBalanceLog::create([
-                            'user_id'         => $deposit->user->upline->id,
+                            'user_id'         => $lockedUpline->id,
                             'type'            => 'credit',
                             'category'        => 'commission',
                             'amount'          => $commissionAmount,
                             'initial_balance' => $initialCommission,
                             'final_balance'   => $finalCommission,
                             'content_key'     => 'affiliate:log.commission-received',
-                            'content_params'  => (object) ['amount' => $commissionAmount, 'user' => $deposit->user->full_name],
+                            'content_params'  => (object) ['amount' => $commissionAmount, 'user' => $lockedUser->full_name],
                         ]);
                     }
                 }
@@ -486,12 +595,15 @@ Route::get(website_config('prefix')->notif_forward, function (Request $request) 
                     $fresh = Deposit::with('user')->whereKey($deposit->id)->lockForUpdate()->first();
                     if (!$fresh || $fresh->status != 'pending') return;
 
+                    $lockedUser = User::whereKey($fresh->user_id)->lockForUpdate()->first();
+                    if (!$lockedUser) return;
+
                     $fresh->update([
                         'status' => 'success'
                     ]);
-                    $initialBalance = $fresh->user->balance;
+                    $initialBalance = $lockedUser->balance;
                     $finalBalance = $initialBalance + $fresh->total_balance;
-                    $fresh->user->update([
+                    $lockedUser->update([
                         'balance' => $finalBalance,
                     ]);
                     UserBalanceLog::create([
@@ -504,22 +616,24 @@ Route::get(website_config('prefix')->notif_forward, function (Request $request) 
                         'content_key'     => 'deposits:log.process-successful',
                         'content_params'  => (object) ['deposit_id' => $fresh->id],
                     ]);
-                    if ($fresh->user->upline) {
+                    $upline = $lockedUser->upline;
+                    $lockedUpline = $upline ? User::whereKey($upline->id)->lockForUpdate()->first() : null;
+                    if ($lockedUpline) {
                         $commissionAmount = ((website_config('affiliate')->commission / 100) * $fresh->amount);
-                        $initialCommission = $fresh->user->upline->commission;
+                        $initialCommission = $lockedUpline->commission;
                         $finalCommission = $initialCommission + $commissionAmount;
-                        $fresh->user->upline->update([
+                        $lockedUpline->update([
                             'commission' => $finalCommission,
                         ]);
                         UserBalanceLog::create([
-                            'user_id'         => $fresh->user->upline->id,
+                            'user_id'         => $lockedUpline->id,
                             'type'            => 'credit',
                             'category'        => 'commission',
                             'amount'          => $commissionAmount,
                             'initial_balance' => $initialCommission,
                             'final_balance'   => $finalCommission,
                             'content_key'     => 'affiliate:log.commission-received',
-                            'content_params'  => (object) ['amount' => $commissionAmount, 'user' => $fresh->user->full_name],
+                            'content_params'  => (object) ['amount' => $commissionAmount, 'user' => $lockedUser->full_name],
                         ]);
                     }
                 });

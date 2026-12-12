@@ -355,7 +355,7 @@ Route::group(['middleware' => ['auth:admin', 'auth.session']], function () {
             Route::get('/', [\App\Http\Controllers\Admin\Website\ConfigurationController::class, 'index'])->name('index');
             Route::patch('/', [\App\Http\Controllers\Admin\Website\ConfigurationController::class, 'update'])->middleware(['precognitive'])->name('update');
             Route::delete('{columnKey}/{columnValue}', [\App\Http\Controllers\Admin\Website\ConfigurationController::class, 'destroy'])
-                ->whereIn('columnName', ['website', 'banner'])->name('destroy');
+                ->whereIn('columnKey', ['website', 'banner'])->name('destroy');
         });
     });
 });

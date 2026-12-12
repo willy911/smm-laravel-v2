@@ -83,6 +83,17 @@ return new class extends Migration
         $locale = DB::table('locales')->where('id', 1)->first();
 
         if ($locale === null) {
+            // Instalasi baru / DB kosong (mis. testing): tidak ada data legacy
+            // untuk dikonversi, jadi migration selesai tanpa mengubah apa pun.
+            // Bila ada data tetapi kurs tidak diketahui, tetap dibatalkan.
+            $hasData = DB::table('users')->exists()
+                || DB::table('orders')->exists()
+                || DB::table('user_balance_logs')->exists();
+
+            if (!$hasData) {
+                return;
+            }
+
             throw new RuntimeException('Konversi uang legacy dibatalkan: baris locales id=1 tidak ditemukan (kurs tidak diketahui).');
         }
 

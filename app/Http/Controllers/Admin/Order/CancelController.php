@@ -51,7 +51,8 @@ class CancelController extends Controller
 {
     public function store(Request $request)
     {
-        if (RateLimiter::tooManyAttempts($rateKey = 'order-cancel-create', 5)) {
+        abort_unless(auth('admin')->user()->hasRole('order.update'), 403);
+        if (RateLimiter::tooManyAttempts($rateKey = 'order-cancel-create:' . auth('admin')->id(), 5)) {
             $seconds = RateLimiter::availableIn($rateKey);
             return response()->json([
                 'status'  => false,
@@ -124,7 +125,7 @@ class CancelController extends Controller
                 })->toArray();
                 return $pool
                     ->as($order->id)
-                    ->withOptions(['timeout' => 300, 'verify' => false])
+                    ->withOptions(['timeout' => 300, 'verify' => true])
                     ->send(
                         $serviceProviderConfig->method,
                         $serviceProviderConfig->endpoint,

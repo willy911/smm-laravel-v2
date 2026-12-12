@@ -38,7 +38,8 @@ class SigninController extends Controller
         $request->session()->regenerate();
         $admin = auth('admin')->user();
         if (!$admin->status) {
-            Auth::logout();
+            Auth::guard('admin')->logout();
+            $request->session()->invalidate();
             return back()->with('responseError', __('auth.toast.account_deactivated'));
         }
         AdminSigninLog::create([

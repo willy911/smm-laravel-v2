@@ -35,19 +35,16 @@ class OrderController extends Controller
     }
 
     /**
-     * Guard secret opsional + eksekusi console command via Artisan.
-     * Pola sama dengan /cron/run/{secret} di routes/web.php:
-     * - bila services.cron.secret terisi  -> wajib ?secret= cocok, salah/kosong = 404
-     * - bila kosong                       -> endpoint boleh dipanggil tanpa secret
+     * Guard secret fail-closed + eksekusi console command via Artisan.
+     * Pola sama dengan /cron/run/{secret} di routes/web.php: secret WAJIB
+     * via query ?secret= atau header X-Cron-Secret; secret kosong di config
+     * (services.cron.secret) atau tanpa secret valid => 404.
      */
     private function runCommand(string $command): \Illuminate\Http\JsonResponse
     {
         $expected = trim((string) config('services.cron.secret', ''));
-        $given    = trim((string) request()->query('secret', ''));
-
-        if ($expected !== '' && ($given === '' || !hash_equals($expected, $given))) {
-            abort(404);
-        }
+        $given = trim((string) (request()->header('X-Cron-Secret') ?: request()->query('secret', '')));
+        if ($expected === '' || $given === '' || !hash_equals($expected, $given)) abort(404);
 
         try {
             Artisan::call($command);

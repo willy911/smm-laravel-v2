@@ -73,10 +73,10 @@ class HandleInertiaRequests extends Middleware
             //     'location' => $request->url(),
             // ],
             'websiteNews' => Cache::remember('website_news', now()->addHours(6), function () {
-                return WebsiteNews::where('status', '1')->when(!auth()->check(), fn($query) => $query->where('is_public', '1'))->orderByRaw('ISNULL(sort_number), sort_number ASC, id DESC')->limit(5)->get();
+                return WebsiteNews::where('status', '1')->when(!auth()->check(), fn($query) => $query->where('is_public', '1'))->orderByRaw('CASE WHEN sort_number IS NULL THEN 1 ELSE 0 END, sort_number ASC, id DESC')->limit(5)->get();
             }),
             'websiteSitemaps' => Cache::remember('website_sitemaps', now()->addHours(6), function () {
-                return WebsiteSitemap::where('status', '1')->when(!auth()->check(), fn($query) => $query->where('is_public', '1'))->orderByRaw('ISNULL(sort_number), sort_number ASC, id DESC')->get();
+                return WebsiteSitemap::where('status', '1')->when(!auth()->check(), fn($query) => $query->where('is_public', '1'))->orderByRaw('CASE WHEN sort_number IS NULL THEN 1 ELSE 0 END, sort_number ASC, id DESC')->get();
             }),
             'locales' => Cache::remember('locales', now()->addHours(6), function () {
                 return Locale::where('status', '1')->get();

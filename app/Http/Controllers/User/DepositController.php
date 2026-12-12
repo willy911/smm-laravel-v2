@@ -573,6 +573,12 @@ class DepositController extends Controller
 
     public function switch(Deposit $target, $columnName, $columnValue)
     {
+        if ($target->status !== 'pending' || $columnValue !== 'canceled') {
+            return response()->json([
+                'status'  => false,
+                'message' => __('common.toast.exception')
+            ], 422);
+        }
         if ($columnName == 'status') {
             $columnNameLabel = 'Status';
             $from = DepositEnum::getValue('ARRAY_STATUS_LABELS')[$target->status];

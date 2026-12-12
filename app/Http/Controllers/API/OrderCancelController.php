@@ -33,6 +33,15 @@ class OrderCancelController extends Controller
     public function create(CreateRequest $request)
     {
         $checkUser = $user = User::whereJsonContains('api->api_key', $request->input('api_key'))->whereJsonContains('api->secret_key', $request->input('secret_key'))->first();
+        if (!$user) {
+            return response()->json([
+                'status' => false,
+                'message' => 'Invalid Signature',
+                'errors' => [
+                    'Account not found.'
+                ]
+            ], 401, [], JSON_PRETTY_PRINT);
+        }
         $checkOrder = $target = Order::where('user_id', $user->id)->where('id', $request->input('id'))->first();
         // Tanpa jendela tunggu 1 jam: pembatalan langsung bisa diajukan
         // selama status order belum terminal (pending/processing/in_progress).

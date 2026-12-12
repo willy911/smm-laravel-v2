@@ -26,8 +26,11 @@ use App\Models\User\User;
 use App\Models\User\UserActivityLog;
 use App\Models\User\UserBalanceLog;
 use Exception;
+use RuntimeException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\RateLimiter;
 use App\Http\Controllers\Controller;
 use App\Models\Locale;
 use Illuminate\Foundation\Http\FormRequest;
@@ -39,6 +42,24 @@ class OrderController extends Controller
         $checkUser = $user = User::whereJsonContains('api->api_key', $request->input('api_key'))
             ->whereJsonContains('api->secret_key', $request->input('secret_key'))
             ->first();
+        if (!$user) {
+            return response()->json([
+                'status' => false,
+                'message' => 'Invalid Signature',
+                'errors' => [
+                    'Account not found.'
+                ]
+            ], 401, [], JSON_PRETTY_PRINT);
+        }
+        if (!RateLimiter::attempt('api-order-create:' . $user->id, 60, fn() => true, 60)) {
+            return response()->json([
+                'status' => false,
+                'message' => 'Transaction Failed',
+                'errors' => [
+                    'Terlalu banyak permintaan. Silakan coba lagi nanti.'
+                ]
+            ], 429, [], JSON_PRETTY_PRINT);
+        }
         $localeId = Locale::find(1);
 
         $credentials = [
@@ -210,103 +231,125 @@ class OrderController extends Controller
                 ]
             ], 422, [], JSON_PRETTY_PRINT);
         }
-        $orderResponse = false;
-        $insertOrder = Order::create($credentials);
-        // $response = Http::withoutVerifying()->post('https://wuzzpanel.com/api/create-order', [
-        //     'api_key'  => config('app.wuzzpanel_api_key'),
-        //     'panel_id' => config('app.wuzzpanel_panel_id'),
-        //     'order_id' => $insertOrder->id,
-        //     'price'    => $credentials['price'],
-        // ]);
-        // $data = $response->json();
-        // if (!isset($data['status']) || !$data['status']) {
-        //     $insertOrder->delete();
-        //     return response()->json([
-        //         'status' => false,
-        //         'message' => 'Transaction Failed',
-        //         'errors' => [
-        //             'Layanan tidak tersedia.'
-        //         ]
-        //     ], 422, [], JSON_PRETTY_PRINT);
-        // }
-        if ($service->serviceProvider->type == 'manual') {
-            $orderResponse = true;
-            $credentials['service_provider_order_id'] = 1;
-        } else {
-            $orderResponse = true;
-            // try {
-            //     $serviceProviderConfig = optional($service->serviceProvider->serviceProviderConfiguration->order_create_configuration);
-            //     $formData = collect($serviceProviderConfig->params)->mapWithKeys(function ($param) use ($service, $credentials) {
-            //         if ($param->type === 'custom') {
-            //             return [$param->key => $param->value];
-            //         }
-            //         if ($param->type === 'default_parameter') {
-            //             return [
-            //                 $param->key => collect($service->serviceProvider->default_parameters)
-            //                     ->pluck('value', 'key')
-            //                     ->get($param->key)
-            //             ];
-            //         }
-            //         if (!in_array($param->type, ['custom', 'default_parameter'])) {
-            //             return [$param->key => strtr($param->type, [
-            //                 'service_id'          => $service->service_provider_service_id,
-            //                 'order_target'        => $credentials['target'],
-            //                 'order_quantity'      => $credentials['quantity'],
-            //                 'order_comments'      => (in_array($service->type, ['custom_comments', 'custom_comments_package', 'comment_replies'])) ? json_decode($credentials['additional_input'], true)['value']['comments'] : null,
-            //                 'order_usernames'     => (in_array($service->type, ['mentions_custom_list', 'mentions_with_hashtags'])) ? json_decode($credentials['additional_input'], true)['value']['usernames'] : null,
-            //                 'order_username'      => (in_array($service->type, ['mentions_user_followers', 'comment_likes', 'comment_replies'])) ? json_decode($credentials['additional_input'], true)['value']['username'] : null,
-            //                 'order_hashtags'      => ($service->type == 'mentions_with_hashtags') ? json_decode($credentials['additional_input'], true)['value']['hashtags'] : null,
-            //                 'order_hashtag'       => ($service->type == 'mentions_hashtag') ? json_decode($credentials['additional_input'], true)['value']['hashtag'] : null,
-            //                 'order_media_url'     => ($service->type == 'mentions_media_likers') ? json_decode($credentials['additional_input'], true)['value']['media_url'] : null,
-            //                 'order_answer_number' => ($service->type == 'poll') ? json_decode($credentials['additional_input'], true)['value']['answer_number'] : null,
-            //             ])];
-            //         }
-            //         return [];
-            //     })->toArray();
-            //     $curl = post_curl($serviceProviderConfig->endpoint, $formData);
-            //     $curl_response = json_decode($curl, true);
-            //     // $response = Http::withoutVerifying()->send($serviceProviderConfig->method, $serviceProviderConfig->endpoint, [
-            //     //     'form_params' => $formData
-            //     // ]);
-            //     if (is_array($curl_response)) {
-            //         if ($serviceProviderOrderID = data_get($curl_response, $serviceProviderConfig->parse_response->order_id, false)) {
-            //             $orderResponse = true;
-            //             $credentials['service_provider_order_id'] = $serviceProviderOrderID;
-            //             $credentials['service_provider_order_log'] = $curl;
-            //         }
-            //     }
-            // } catch (Exception $error) {
-            //     return response()->json([
-            //         'status' => false,
-            //         'message' => 'Transaction Failed',
-            //         'errors' => [
-            //             'Terjadi Kesalahan.'
-            //         ]
-            //     ], 500, [], JSON_PRETTY_PRINT);
-            // }
-        }
-        if ($orderResponse == false) {
-            // if ($service->serviceProvider->type === 'auto') {
-            //     $insertServiceProviderResponse = ServiceProviderResponse::create([
-            //         'type'                => 'order_create',
-            //         'status'              => 'fail',
-            //         'user_id'             => $credentials['user_id'],
-            //         'service_id'          => $service->id,
-            //         'service_provider_id' => $service->service_provider_id,
-            //         'logs'                => $curl,
-            //     ]);
-            // }
-            // info($formData);
-            return response()->json([
-                'status' => false,
-                'message' => 'Transaction Failed',
-                'errors' => [
-                    'Layanan tidak tersedia.'
-                ]
-            ], 422, [], JSON_PRETTY_PRINT);
-        } else {
-            if ($insertOrder == true) {
-                $user->update([
+        try {
+            return DB::transaction(function () use ($credentials, $localeId, $request, $service, $user) {
+                $lockedUser = User::whereKey($user->id)->lockForUpdate()->first();
+                if (!$lockedUser) {
+                    return response()->json([
+                        'status' => false,
+                        'message' => 'Invalid Signature',
+                        'errors' => [
+                            'Account not found.'
+                        ]
+                    ], 401, [], JSON_PRETTY_PRINT);
+                }
+                // Hitung ulang saldo dari row yang terkunci agar tidak ada
+                // double-spend antar-request yang membaca snapshot yang sama.
+                $credentials['initial_balance'] = $lockedUser->balance;
+                $credentials['final_balance'] = $credentials['initial_balance'] - $credentials['price'];
+                if ($lockedUser->balance < $credentials['price']) {
+                    return response()->json([
+                        'status' => false,
+                        'message' => 'Transaction Failed',
+                        'errors' => [
+                            'Saldo anda tidak mencukupi.'
+                        ]
+                    ], 422, [], JSON_PRETTY_PRINT);
+                }
+                $orderResponse = false;
+                $insertOrder = Order::create($credentials);
+                // $response = Http::withoutVerifying()->post('https://wuzzpanel.com/api/create-order', [
+                //     'api_key'  => config('app.wuzzpanel_api_key'),
+                //     'panel_id' => config('app.wuzzpanel_panel_id'),
+                //     'order_id' => $insertOrder->id,
+                //     'price'    => $credentials['price'],
+                // ]);
+                // $data = $response->json();
+                // if (!isset($data['status']) || !$data['status']) {
+                //     $insertOrder->delete();
+                //     return response()->json([
+                //         'status' => false,
+                //         'message' => 'Transaction Failed',
+                //         'errors' => [
+                //             'Layanan tidak tersedia.'
+                //         ]
+                //     ], 422, [], JSON_PRETTY_PRINT);
+                // }
+                if ($service->serviceProvider->type == 'manual') {
+                    $orderResponse = true;
+                    $credentials['service_provider_order_id'] = 1;
+                } else {
+                    $orderResponse = true;
+                    // try {
+                    //     $serviceProviderConfig = optional($service->serviceProvider->serviceProviderConfiguration->order_create_configuration);
+                    //     $formData = collect($serviceProviderConfig->params)->mapWithKeys(function ($param) use ($service, $credentials) {
+                    //         if ($param->type === 'custom') {
+                    //             return [$param->key => $param->value];
+                    //         }
+                    //         if ($param->type === 'default_parameter') {
+                    //             return [
+                    //                 $param->key => collect($service->serviceProvider->default_parameters)
+                    //                     ->pluck('value', 'key')
+                    //                     ->get($param->key)
+                    //             ];
+                    //         }
+                    //         if (!in_array($param->type, ['custom', 'default_parameter'])) {
+                    //             return [$param->key => strtr($param->type, [
+                    //                 'service_id'          => $service->service_provider_service_id,
+                    //                 'order_target'        => $credentials['target'],
+                    //                 'order_quantity'      => $credentials['quantity'],
+                    //                 'order_comments'      => (in_array($service->type, ['custom_comments', 'custom_comments_package', 'comment_replies'])) ? json_decode($credentials['additional_input'], true)['value']['comments'] : null,
+                    //                 'order_usernames'     => (in_array($service->type, ['mentions_custom_list', 'mentions_with_hashtags'])) ? json_decode($credentials['additional_input'], true)['value']['usernames'] : null,
+                    //                 'order_username'      => (in_array($service->type, ['mentions_user_followers', 'comment_likes', 'comment_replies'])) ? json_decode($credentials['additional_input'], true)['value']['username'] : null,
+                    //                 'order_hashtags'      => ($service->type == 'mentions_with_hashtags') ? json_decode($credentials['additional_input'], true)['value']['hashtags'] : null,
+                    //                 'order_hashtag'       => ($service->type == 'mentions_hashtag') ? json_decode($credentials['additional_input'], true)['value']['hashtag'] : null,
+                    //                 'order_media_url'     => ($service->type == 'mentions_media_likers') ? json_decode($credentials['additional_input'], true)['value']['media_url'] : null,
+                    //                 'order_answer_number' => ($service->type == 'poll') ? json_decode($credentials['additional_input'], true)['value']['answer_number'] : null,
+                    //             ])];
+                    //         }
+                    //         return [];
+                    //     })->toArray();
+                    //     $curl = post_curl($serviceProviderConfig->endpoint, $formData);
+                    //     $curl_response = json_decode($curl, true);
+                    //     // $response = Http::withoutVerifying()->send($serviceProviderConfig->method, $serviceProviderConfig->endpoint, [
+                    //     //     'form_params' => $formData
+                    //     // ]);
+                    //     if (is_array($curl_response)) {
+                    //         if ($serviceProviderOrderID = data_get($curl_response, $serviceProviderConfig->parse_response->order_id, false)) {
+                    //             $orderResponse = true;
+                    //             $credentials['service_provider_order_id'] = $serviceProviderOrderID;
+                    //             $credentials['service_provider_order_log'] = $curl;
+                    //         }
+                    //     }
+                    // } catch (Exception $error) {
+                    //     return response()->json([
+                    //         'status' => false,
+                    //         'message' => 'Transaction Failed',
+                    //         'errors' => [
+                    //             'Terjadi Kesalahan.'
+                    //         ]
+                    //     ], 500, [], JSON_PRETTY_PRINT);
+                    // }
+                }
+                if ($orderResponse == false) {
+                    // if ($service->serviceProvider->type === 'auto') {
+                    //     $insertServiceProviderResponse = ServiceProviderResponse::create([
+                    //         'type'                => 'order_create',
+                    //         'status'              => 'fail',
+                    //         'user_id'             => $credentials['user_id'],
+                    //         'service_id'          => $service->id,
+                    //         'service_provider_id' => $service->service_provider_id,
+                    //         'logs'                => $curl,
+                    //     ]);
+                    // }
+                    // info($formData);
+                    // Rollback order yang baru dibuat agar tidak menjadi orphan.
+                    throw new RuntimeException('api_order_create_provider_failed');
+                }
+                if ($insertOrder != true) {
+                    throw new RuntimeException('api_order_create_insert_failed');
+                }
+                $lockedUser->update([
                     'balance' => $credentials['final_balance'],
                 ]);
                 $insertBalanceLog = UserBalanceLog::create([
@@ -357,7 +400,18 @@ class OrderController extends Controller
                     ],
                 ], 200, [], JSON_PRETTY_PRINT);
                 return redirect()->back()->with('responseSuccess', 'Pesanan berhasil dibuat.');
-            } else {
+            });
+        } catch (RuntimeException $error) {
+            if ($error->getMessage() === 'api_order_create_provider_failed') {
+                return response()->json([
+                    'status' => false,
+                    'message' => 'Transaction Failed',
+                    'errors' => [
+                        'Layanan tidak tersedia.'
+                    ]
+                ], 422, [], JSON_PRETTY_PRINT);
+            }
+            if ($error->getMessage() === 'api_order_create_insert_failed') {
                 return response()->json([
                     'status' => false,
                     'message' => 'Transaction Failed',
@@ -366,6 +420,7 @@ class OrderController extends Controller
                     ]
                 ], 500, [], JSON_PRETTY_PRINT);
             }
+            throw $error;
         }
     }
 
@@ -374,6 +429,15 @@ class OrderController extends Controller
         $checkUser = $user = User::whereJsonContains('api->api_key', $request->input('api_key'))
             ->whereJsonContains('api->secret_key', $request->input('secret_key'))
             ->first();
+        if (!$user) {
+            return response()->json([
+                'status' => false,
+                'message' => 'Invalid Signature',
+                'errors' => [
+                    'Account not found.'
+                ]
+            ], 401, [], JSON_PRETTY_PRINT);
+        }
         $localeId = Locale::find(1);
 
         $orderRefIDs = array_unique(array_filter(explode(',', str_replace(' ', '', escape_input($request->input('id'))))));

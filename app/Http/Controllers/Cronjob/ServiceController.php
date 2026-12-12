@@ -8,8 +8,12 @@ use App\Services\General\Service\ProviderServicesSyncer;
 
 /**
  * Endpoint cron HTTP untuk layanan provider:
- * - /cron/* (lama, dengan secret opsional) — DIBLOK rule nginx/WAF di VPS
- * - /tasks/* (baru, tanpa secret) — penggantinya di VPS
+ * - /cron/* (lama) — DIBLOK rule nginx/WAF di VPS
+ * - /tasks/* (baru) — penggantinya di VPS
+ * Keduanya fail-closed: secret WAJIB via query ?secret= atau header
+ * X-Cron-Secret; tanpa secret valid (termasuk config kosong) => 404.
+ * Scheduler eksternal yang memanggil /tasks/* tanpa secret WAJIB
+ * menambah ?secret= atau header X-Cron-Secret.
  *
  * Semua logika (sinkron inline tanpa queue worker + lock anti-dobel) ada di
  * ProviderServicesSyncer, dipakai bersama command CLI `service:sync-inline`.
@@ -57,22 +61,17 @@ class ServiceController extends Controller
     }
 
     /**
-     * Guard secret HANYA untuk endpoint /cron/* (nama route berawalan
-     * "cron."): /tasks/* bebas secret sesuai pola admin-smm. Bila
-     * services.cron.secret kosong, /cron/* juga bebas (perilaku lama).
+     * Guard secret fail-closed untuk SEMUA route pemanggil (cron.* dan
+     * tasks.*): secret WAJIB via query ?secret= atau header X-Cron-Secret;
+     * secret kosong di config (services.cron.secret) atau tanpa secret
+     * valid => 404. Scheduler eksternal yang memanggil /tasks/* tanpa
+     * secret WAJIB menambah ?secret= atau header X-Cron-Secret.
      */
     private function guardCronSecret(): void
     {
-        if (!str_starts_with(request()->route()->getName() ?? '', 'cron.')) {
-            return;
-        }
-
         $expected = trim((string) config('services.cron.secret', ''));
-        $given    = trim((string) request()->query('secret', ''));
-
-        if ($expected !== '' && ($given === '' || !hash_equals($expected, $given))) {
-            abort(404);
-        }
+        $given = trim((string) (request()->header('X-Cron-Secret') ?: request()->query('secret', '')));
+        if ($expected === '' || $given === '' || !hash_equals($expected, $given)) abort(404);
     }
 
     /**

@@ -111,7 +111,8 @@ class RefillController extends Controller
 
     public function store(Request $request)
     {
-        if (RateLimiter::tooManyAttempts($rateKey = 'order-refill-create', 5)) {
+        abort_unless(auth('admin')->user()->hasRole('order.refill.access'), 403);
+        if (RateLimiter::tooManyAttempts($rateKey = 'order-refill-create:' . auth('admin')->id(), 5)) {
             $seconds = RateLimiter::availableIn($rateKey);
             return response()->json([
                 'status'  => false,

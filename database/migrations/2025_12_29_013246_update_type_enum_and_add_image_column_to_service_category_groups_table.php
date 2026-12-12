@@ -9,25 +9,35 @@ return new class extends Migration
 {
     public function up(): void
     {
-        DB::statement("
-            ALTER TABLE service_category_groups
-            MODIFY COLUMN type ENUM('emoji', 'icon', 'image') NOT NULL
-        ");
+        // Guard driver: MODIFY COLUMN ... ENUM() adalah sintaks MySQL.
+        // Di sqlite (testing) kolom enum diwakili VARCHAR sehingga tidak perlu diubah.
+        if (DB::getDriverName() === 'mysql') {
+            DB::statement("
+                ALTER TABLE service_category_groups
+                MODIFY COLUMN type ENUM('emoji', 'icon', 'image') NOT NULL
+            ");
+        }
 
-        Schema::table('service_category_groups', function (Blueprint $table) {
-            $table->string('image')->nullable()->after('type');
-        });
+        if (!Schema::hasColumn('service_category_groups', 'image')) {
+            Schema::table('service_category_groups', function (Blueprint $table) {
+                $table->string('image')->nullable()->after('type');
+            });
+        }
     }
 
     public function down(): void
     {
-        Schema::table('service_category_groups', function (Blueprint $table) {
-            $table->dropColumn('image');
-        });
+        if (Schema::hasColumn('service_category_groups', 'image')) {
+            Schema::table('service_category_groups', function (Blueprint $table) {
+                $table->dropColumn('image');
+            });
+        }
 
-        DB::statement("
-            ALTER TABLE service_category_groups
-            MODIFY COLUMN type ENUM('emoji', 'icon') NOT NULL
-        ");
+        if (DB::getDriverName() === 'mysql') {
+            DB::statement("
+                ALTER TABLE service_category_groups
+                MODIFY COLUMN type ENUM('emoji', 'icon') NOT NULL
+            ");
+        }
     }
 };

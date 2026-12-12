@@ -212,6 +212,7 @@ class ConfigurationController extends Controller implements HasMiddleware
 
     public function destroy($columnKey, $columnValue)
     {
+        abort_unless(auth('admin')->user()->group->is_primary, 403);
         $websiteConfigurations = Config::where('key', $columnKey)->first();
 
         if (!$websiteConfigurations) {

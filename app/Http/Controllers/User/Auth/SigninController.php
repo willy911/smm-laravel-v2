@@ -78,12 +78,8 @@ class SigninRequest extends FormRequest
             if (is_numeric($this->input('user.username'))) {
                 $rules['user.username'][] = 'numeric';
                 $rules['user.username'][] = 'phone:ID,mobile';
-                $rules['user.username'][] = 'exists:users,whatsapp';
             } elseif (filter_var($this->input('user.username'), FILTER_VALIDATE_EMAIL)) {
                 $rules['user.username'][] = 'email:rfc,dns';
-                $rules['user.username'][] = 'exists:users,email';
-            } else {
-                $rules['user.username'][] = 'exists:users,username';
             }
         }
         return $rules;

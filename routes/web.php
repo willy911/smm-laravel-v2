@@ -76,7 +76,7 @@ Route::get('blogs', function (Request $request) {
                 $query->where('is_public', 1);
             }
         })
-        ->orderByRaw('ISNULL(sort_number), sort_number ASC, id DESC')
+        ->orderByRaw('CASE WHEN sort_number IS NULL THEN 1 ELSE 0 END, sort_number ASC, id DESC')
         ->paginate(10)
         ->onEachSide(10)
         ->withQueryString();
@@ -512,10 +512,12 @@ Route::get('export-translations', function () {
 |--------------------------------------------------------------------------
 | Cronjob HTTP (port admin-smm, stub config)
 |--------------------------------------------------------------------------
-| Dipanggil oleh scheduler/hosting via HTTP. Aman tanpa kredensial:
-| controller melewati eksekusi + memberi log jelas bila config kosong.
+| Dipanggil oleh scheduler/hosting via HTTP. Fail-closed (H-05): secret
+| WAJIB via query ?secret= atau header X-Cron-Secret (CRON_SECRET di .env);
+| tanpa secret valid => 404, dan secret kosong di config => selalu 404.
+| Scheduler eksternal WAJIB menambah ?secret= atau header X-Cron-Secret.
 | CATATAN: diblok rule nginx/WAF di VPS, tetap dipertahankan; penggantinya
-| di prefix /tasks di atas.
+| di prefix /tasks di bawah (kini sama-sama fail-closed).
 */
 Route::prefix('cron')->name('cron.')->group(function () {
     Route::get('bca-mutation', \App\Http\Controllers\Cronjob\BCAMutationController::class)->name('bca-mutation');
@@ -530,11 +532,16 @@ Route::prefix('cron')->name('cron.')->group(function () {
 
 /*
 |--------------------------------------------------------------------------
-| Tasks via HTTP (pola admin-smm: tanpa secret)
+| Tasks via HTTP (fail-closed: secret wajib)
 |--------------------------------------------------------------------------
-| Pengganti /cron/* yang diblok rule nginx/WAF di VPS. Tanpa secret,
-| pengaman: throttle 1x/menit per-IP+path dan atomic lock anti-dobel
-| (panggilan tumpuk hanya 1 yang jalan, lainnya 409).
+| Pengganti /cron/* yang diblok rule nginx/WAF di VPS. Fail-closed (H-05):
+| secret WAJIB via query ?secret= atau header X-Cron-Secret (CRON_SECRET
+| di .env); tanpa secret valid => 404, dan secret kosong di config =>
+| selalu 404. Scheduler eksternal yang selama ini memanggil /tasks/*
+| tanpa secret WAJIB menambah ?secret= atau header X-Cron-Secret.
+| Pengaman tambahan (tetap dipertahankan): throttle 1x/menit per-IP+path
+| dan atomic lock anti-dobel (panggilan tumpuk hanya 1 yang jalan,
+| lainnya 409).
 */
 
 // Rate limiter "tasks": maks 1 hit per menit per kombinasi IP + path.

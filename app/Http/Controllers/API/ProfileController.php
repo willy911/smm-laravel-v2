@@ -26,6 +26,15 @@ class ProfileController extends Controller
     public function __invoke(Request $request)
     {
         $checkUser = $user = User::whereJsonContains('api->api_key', $request->input('api_key'))->whereJsonContains('api->secret_key', $request->input('secret_key'))->first();
+        if (!$user) {
+            return response()->json([
+                'status' => false,
+                'message' => 'Invalid Signature',
+                'errors' => [
+                    'Account not found.'
+                ]
+            ], 401, [], JSON_PRETTY_PRINT);
+        }
         $localeId = Locale::find(1);
         return response()->json([
             'status' => true,

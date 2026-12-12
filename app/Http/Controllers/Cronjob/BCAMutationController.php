@@ -25,6 +25,8 @@ class BCAMutationController extends Controller
 {
     public function __invoke()
     {
+        $this->guardCronSecret();
+
         $config = config('services.bca_mutation', []);
         $config = is_array($config) ? $config : [];
 
@@ -115,5 +117,18 @@ class BCAMutationController extends Controller
         }
 
         return response(implode('', $results), 200)->header('Content-Type', 'text/html');
+    }
+
+    /**
+     * Guard secret fail-closed (pola sama dengan /cron/run/{secret}):
+     * secret WAJIB via query ?secret= atau header X-Cron-Secret; secret
+     * kosong di config (services.cron.secret) atau tanpa secret valid => 404.
+     * Dipanggil pertama di __invoke(), sebelum cek stub/config BCA.
+     */
+    private function guardCronSecret(): void
+    {
+        $expected = trim((string) config('services.cron.secret', ''));
+        $given = trim((string) (request()->header('X-Cron-Secret') ?: request()->query('secret', '')));
+        if ($expected === '' || $given === '' || !hash_equals($expected, $given)) abort(404);
     }
 }

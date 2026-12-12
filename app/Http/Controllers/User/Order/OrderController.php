@@ -350,6 +350,15 @@ class OrderController extends Controller
         try {
             DB::beginTransaction();
 
+            $lockedUser = User::whereKey(Auth::id())->lockForUpdate()->first();
+            if (!$lockedUser || $lockedUser->balance < $credentials['price']) {
+                DB::rollBack();
+                RateLimiter::clear('order-create:' . $user->id);
+                return redirect()->back()->with('responseError', __('orders.toast.insufficient_balance'));
+            }
+            $credentials['initial_balance'] = $lockedUser->balance;
+            $credentials['final_balance'] = $credentials['initial_balance'] - $credentials['price'];
+
             $orderResponse = false;
 
             $additionalInput = $credentials['additional_input'] ?? [];
@@ -435,6 +444,7 @@ class OrderController extends Controller
             }
 
             if (!$orderResponse) {
+                DB::rollBack();
                 RateLimiter::clear('order-create:' . $user->id);
                 return redirect()
                     ->back()
@@ -445,7 +455,7 @@ class OrderController extends Controller
 
             $insertOrder = Order::create($credentials);
 
-            $user->update([
+            $lockedUser->update([
                 'balance' => $credentials['final_balance'],
             ]);
 
@@ -551,154 +561,167 @@ class OrderController extends Controller
                 'profit' => $profit,
             ];
         };
-        $targets = collect(explode("\n", $request->input('order.mass')))
-            ->filter(fn($line) => trim($line) !== '')
-            ->map(fn($line) => explode(',', $line)[0]);
-        $existingOrders = Order::whereIn('target', $targets)
-            ->where('status', 'pending')
-            ->pluck('target');
-        $totalPrice = 0;
-        foreach (
-            array_filter(
-                explode("\n", $request->input('order.mass')),
-                'trim'
-            ) as $line
-        ) {
-            $item = explode(',', $line);
-            $pricing = $calculatePrice($item[1]);
-            $totalPrice += $pricing['price'];
-        }
-        if ($user->balance < $totalPrice) {
+        try {
+            return DB::transaction(function () use ($request, $service, $calculatePrice, $user) {
+                $lockedUser = User::whereKey($user->id)->lockForUpdate()->first();
+                if (!$lockedUser) {
+                    RateLimiter::clear('order-create:' . $user->id);
+                    return redirect()->back()->with('responseError', __('orders.toast.service_not_available'));
+                }
+                $targets = collect(explode("\n", $request->input('order.mass')))
+                    ->filter(fn($line) => trim($line) !== '')
+                    ->map(fn($line) => explode(',', $line)[0]);
+                $existingOrders = Order::whereIn('target', $targets)
+                    ->where('status', 'pending')
+                    ->pluck('target');
+                $totalPrice = 0;
+                foreach (
+                    array_filter(
+                        explode("\n", $request->input('order.mass')),
+                        'trim'
+                    ) as $line
+                ) {
+                    $item = explode(',', $line);
+                    $pricing = $calculatePrice((int) ($item[1] ?? 0));
+                    $totalPrice += $pricing['price'];
+                }
+                if ($lockedUser->balance < $totalPrice) {
+                    RateLimiter::clear('order-create:' . $user->id);
+                    return redirect()->back()->with('responseError', __('orders.toast.insufficient_balance'));
+                }
+                $messages = [];
+                foreach (array_filter(explode("\n", $request->input('order.mass')), 'trim') as $line) {
+                    $item = explode(',', $line);
+                    $credentials = [
+                        'user_id'             => $user->id,
+                        'service_provider_id' => 0,
+                        'service_id'          => escape_input($request->input('service.id')),
+                        'target'              => $item[0],
+                        'quantity'            => (int) ($item[1] ?? 0),
+                        'ip_address'          => $request->ip(),
+                        'user_agent'          => $request->header('User-Agent'),
+                        'initial_balance'     => $lockedUser->balance,
+                    ];
+                    $credentials['service_provider_id'] = $service->service_provider_id;
+                    $credentials['service_name'] = $service->name;
+                    $credentials['remains'] = $credentials['quantity'];
+                    $pricing = $calculatePrice(
+                        $credentials['quantity']
+                    );
+                    $credentials['price'] = $pricing['price'];
+                    $credentials['profit'] = $pricing['profit'];
+                    $credentials['final_balance'] = $credentials['initial_balance'] - $credentials['price'];
+                    // if ($existingOrders->contains($credentials['target'])) {
+                    //     $messages[] = [
+                    //         'type'  => 'fail',
+                    //         'label' => 'orders:toast.wait-previous-order'
+                    //     ];
+                    //     continue;
+                    // }
+                    if ($credentials['quantity'] < $service->min) {
+                        // RateLimiter::clear('order-create:' . $user->id);
+                        $messages[] = [
+                            'type'  => 'fail',
+                            'label' => 'orders:toast.min-quantity',
+                            'data' => [
+                                'min' => format_amount($service->min)
+                            ]
+                        ];
+                        continue;
+                    }
+                    if ($credentials['quantity'] > $service->max) {
+                        // RateLimiter::clear('order-create:' . $user->id);
+                        $messages[] = [
+                            'type'  => 'fail',
+                            'label' => 'orders:toast.max-quantity',
+                            'data' => [
+                                'max' => format_amount($service->max)
+                            ]
+                        ];
+                        continue;
+                    }
+                    if ($lockedUser->balance < $credentials['price']) {
+                        // RateLimiter::clear('order-create:' . $user->id);
+                        $messages[] = [
+                            'type'  => 'fail',
+                            'label' => 'orders:toast.insufficient-balance'
+                        ];
+                        continue;
+                    }
+                    $orderResponse = true;
+                    $insertOrder = Order::create($credentials);
+                    // $response = Http::withoutVerifying()->post('https://wuzzpanel.com/api/create-order', [
+                    //     'api_key'  => config('app.wuzzpanel_api_key'),
+                    //     'panel_id' => config('app.wuzzpanel_panel_id'),
+                    //     'order_id' => $insertOrder->id,
+                    //     'price'    => $credentials['price'],
+                    // ]);
+                    // $data = $response->json();
+                    // if (!isset($data['status']) || !$data['status']) {
+                    //     $insertOrder->delete();
+                    //     $messages[] = [
+                    //         'type'  => 'fail',
+                    //         'label' => __('orders.toast.service_not_available')
+                    //     ];
+                    //     continue;
+                    // }
+                    if ($service->serviceProvider->type == 'manual') {
+                        $credentials['service_provider_order_id'] = 1;
+                    }
+                    if ($insertOrder == true) {
+                        $lockedUser->update([
+                            'balance' => $credentials['final_balance'],
+                        ]);
+                        $insertBalanceLog = UserBalanceLog::create([
+                            'user_id'         => $credentials['user_id'],
+                            'type'            => 'debit',
+                            'category'        => 'order',
+                            'amount'          => $credentials['price'],
+                            'initial_balance' => $credentials['initial_balance'],
+                            'final_balance'   => $credentials['final_balance'],
+                            'content_key'  => 'orders:log.create-mass-successful',
+                            'content_params'  => (object) ['order_id' => $insertOrder->id],
+                        ]);
+                        $insertActivityLog = UserActivityLog::create([
+                            'user_id'     => $credentials['user_id'],
+                            'ip_address'  => $request->ip(),
+                            'user_agent'  => $request->header('User-Agent'),
+                            'content_key'  => 'orders:log.create-mass-successful',
+                            'content_params'  => (object) ['order_id' => $insertOrder->id],
+                        ]);
+                        // if ($service->serviceProvider->type == 'auto') {
+                        //     SendApiOrderRequest::dispatch($insertOrder, $credentials);
+                        // }
+                        $messages[] = [
+                            'type'  => 'success',
+                            'label' => 'orders:toast.order-created-with-target',
+                            'data' => [
+                                'order_id' => $insertOrder->id,
+                                'order_target' => $credentials['target'],
+                            ]
+                        ];
+                    } else {
+                        // RateLimiter::clear('order-create:' . $user->id);
+                        $messages[] = [
+                            'type'  => 'fail',
+                            'label' => 'common:toast.exception'
+                        ];
+                    }
+                }
+                RateLimiter::clear('order-create:' . $user->id);
+                $orderService = new OrderService($request);
+                $orderService->invalidateUserOrdersCache(auth('web')->id());
+                return redirect()->back()->with('responseSuccess', __('orders.toast.order_created'))->with('orderDataMassal', [
+                    'service_name' => $service->name,
+                    'rows'         => count($messages),
+                    'orders'       => $messages
+                ]);
+            });
+        } catch (\Throwable $e) {
             RateLimiter::clear('order-create:' . $user->id);
-            return redirect()->back()->with('responseError', __('orders.toast.insufficient_balance'));
+            report($e);
+            return redirect()->back()->with('responseError', __('orders.toast.service_not_available'));
         }
-        $messages = [];
-        foreach (array_filter(explode("\n", $request->input('order.mass')), 'trim') as $line) {
-            $item = explode(',', $line);
-            $credentials = [
-                'user_id'             => $user->id,
-                'service_provider_id' => 0,
-                'service_id'          => escape_input($request->input('service.id')),
-                'target'              => $item[0],
-                'quantity'            => $item[1],
-                'ip_address'          => $request->ip(),
-                'user_agent'          => $request->header('User-Agent'),
-                'initial_balance'     => $user->balance,
-            ];
-            $credentials['service_provider_id'] = $service->service_provider_id;
-            $credentials['service_name'] = $service->name;
-            $credentials['remains'] = $credentials['quantity'];
-            $pricing = $calculatePrice(
-                $credentials['quantity']
-            );
-            $credentials['price'] = $pricing['price'];
-            $credentials['profit'] = $pricing['profit'];
-            $credentials['final_balance'] = $credentials['initial_balance'] - $credentials['price'];
-            // if ($existingOrders->contains($credentials['target'])) {
-            //     $messages[] = [
-            //         'type'  => 'fail',
-            //         'label' => 'orders:toast.wait-previous-order'
-            //     ];
-            //     continue;
-            // }
-            if ($credentials['quantity'] < $service->min) {
-                // RateLimiter::clear('order-create:' . $user->id);
-                $messages[] = [
-                    'type'  => 'fail',
-                    'label' => 'orders:toast.min-quantity',
-                    'data' => [
-                        'min' => format_amount($service->min)
-                    ]
-                ];
-                continue;
-            }
-            if ($credentials['quantity'] > $service->max) {
-                // RateLimiter::clear('order-create:' . $user->id);
-                $messages[] = [
-                    'type'  => 'fail',
-                    'label' => 'orders:toast.max-quantity',
-                    'data' => [
-                        'max' => format_amount($service->max)
-                    ]
-                ];
-                continue;
-            }
-            if ($user->balance < $credentials['price']) {
-                // RateLimiter::clear('order-create:' . $user->id);
-                $messages[] = [
-                    'type'  => 'fail',
-                    'label' => 'orders:toast.insufficient-balance'
-                ];
-                continue;
-            }
-            $orderResponse = true;
-            $insertOrder = Order::create($credentials);
-            // $response = Http::withoutVerifying()->post('https://wuzzpanel.com/api/create-order', [
-            //     'api_key'  => config('app.wuzzpanel_api_key'),
-            //     'panel_id' => config('app.wuzzpanel_panel_id'),
-            //     'order_id' => $insertOrder->id,
-            //     'price'    => $credentials['price'],
-            // ]);
-            // $data = $response->json();
-            // if (!isset($data['status']) || !$data['status']) {
-            //     $insertOrder->delete();
-            //     $messages[] = [
-            //         'type'  => 'fail',
-            //         'label' => __('orders.toast.service_not_available')
-            //     ];
-            //     continue;
-            // }
-            if ($service->serviceProvider->type == 'manual') {
-                $credentials['service_provider_order_id'] = 1;
-            }
-            if ($insertOrder == true) {
-                $user->update([
-                    'balance' => $credentials['final_balance'],
-                ]);
-                $insertBalanceLog = UserBalanceLog::create([
-                    'user_id'         => $credentials['user_id'],
-                    'type'            => 'debit',
-                    'category'        => 'order',
-                    'amount'          => $credentials['price'],
-                    'initial_balance' => $credentials['initial_balance'],
-                    'final_balance'   => $credentials['final_balance'],
-                    'content_key'  => 'orders:log.create-mass-successful',
-                    'content_params'  => (object) ['order_id' => $insertOrder->id],
-                ]);
-                $insertActivityLog = UserActivityLog::create([
-                    'user_id'     => $credentials['user_id'],
-                    'ip_address'  => $request->ip(),
-                    'user_agent'  => $request->header('User-Agent'),
-                    'content_key'  => 'orders:log.create-mass-successful',
-                    'content_params'  => (object) ['order_id' => $insertOrder->id],
-                ]);
-                // if ($service->serviceProvider->type == 'auto') {
-                //     SendApiOrderRequest::dispatch($insertOrder, $credentials);
-                // }
-                $messages[] = [
-                    'type'  => 'success',
-                    'label' => 'orders:toast.order-created-with-target',
-                    'data' => [
-                        'order_id' => $insertOrder->id,
-                        'order_target' => $credentials['target'],
-                    ]
-                ];
-            } else {
-                // RateLimiter::clear('order-create:' . $user->id);
-                $messages[] = [
-                    'type'  => 'fail',
-                    'label' => 'common:toast.exception'
-                ];
-            }
-        }
-        RateLimiter::clear('order-create:' . $user->id);
-        $orderService = new OrderService($request);
-        $orderService->invalidateUserOrdersCache(auth('web')->id());
-        return redirect()->back()->with('responseSuccess', __('orders.toast.order_created'))->with('orderDataMassal', [
-            'service_name' => $service->name,
-            'rows'         => count($messages),
-            'orders'       => $messages
-        ]);
     }
 }
 

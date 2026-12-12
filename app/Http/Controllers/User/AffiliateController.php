@@ -78,6 +78,13 @@ class AffiliateController extends Controller implements HasMiddleware
         $amount = (float) $request->input('commission_withdrawal.amount');
         $type = $request->input('commission_withdrawal.type');
 
+        if (!in_array($type, ['balance', 'bank'], true)) {
+            return to_route('user.affiliate.index')->with(
+                'responseError',
+                __('common.toast.exception')
+            );
+        }
+
         if ($amount < website_config('affiliate')->min_withdrawal) {
             return to_route('user.affiliate.index')->with(
                 'responseError',
@@ -96,9 +103,15 @@ class AffiliateController extends Controller implements HasMiddleware
             );
         }
 
-        DB::transaction(function () use ($amount, $type, $request) {
+        $lockedCommission = (float) auth()->user()->commission;
+        $withdrawalSucceeded = DB::transaction(function () use ($amount, $type, $request, &$lockedCommission) {
 
-            $user = auth()->user();
+            $user = User::whereKey(auth()->id())->lockForUpdate()->first();
+            $lockedCommission = $user ? (float) $user->commission : 0;
+
+            if (!$user || $amount > $lockedCommission) {
+                return false;
+            }
 
             $initialCommission = $user->commission;
             $finalCommission = $initialCommission - $amount;
@@ -161,7 +174,18 @@ class AffiliateController extends Controller implements HasMiddleware
                     'status' => 'waiting',
                 ]);
             }
+
+            return true;
         });
+
+        if (!$withdrawalSucceeded) {
+            return to_route('user.affiliate.index')->with(
+                'responseError',
+                __('affiliate.toast.max_withdrawal', [
+                    'amount' => format_currency($lockedCommission)
+                ])
+            );
+        }
 
         return to_route('user.affiliate.index')->with(
             'responseSuccess',

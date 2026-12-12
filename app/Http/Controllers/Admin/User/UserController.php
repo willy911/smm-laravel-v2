@@ -344,13 +344,14 @@ class UserController extends Controller implements HasMiddleware
 
     public function options(Request $request)
     {
+        abort_unless(auth('admin')->user()->hasRole('user.access'), 403);
         $users = User::whereAny([
             'full_name',
             'username',
             'email',
             'whatsapp',
             'balance',
-        ], 'LIKE', '%' . ($request->input('search')) . '%')->orderByRaw('id DESC')->get();
+        ], 'LIKE', '%' . ($request->input('search')) . '%')->orderByRaw('id DESC')->limit(20)->get();
         if ($users->count() >= 1) {
             $list = [];
             foreach ($users as $user) {
