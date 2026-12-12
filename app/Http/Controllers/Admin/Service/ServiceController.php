@@ -489,6 +489,9 @@ class ServiceController extends Controller implements HasMiddleware
                 $columnNameLabel = 'best_seller';
                 $from = $target->is_best_seller;
             }
+            if ($columnName == 'status') {
+                $target->update(['is_auto_update_api' => $columnValue == '1' ? 1 : 0]);
+            }
             if ($from != $columnValue) {
                 if ($columnNameLabel == 'status') {
                     $insertServiceUpdate = ServiceUpdate::create([
