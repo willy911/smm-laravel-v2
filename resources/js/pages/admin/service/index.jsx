@@ -23,6 +23,7 @@ import {
     DropdownMenuSeparator,
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Switch } from '@/components/ui/switch';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { serviceRecommendationOptions, serviceRecommendations } from '@/enums/service';
 import { userStatuses, userStatusOptions } from '@/enums/user';
@@ -90,52 +91,22 @@ const RowSelector = ({ table, row }) => (
     </>
 );
 
-const StatusDropdown = ({ row, handleSwitch, t }) => {
+const StatusSwitch = ({ row, handleSwitch, t }) => {
     const currentStatus = userStatuses[row.original.status];
     const { hasRole } = usePermissions();
-
-    if (row.original.deleted_at || !hasRole('service.update')) {
-        return (
-            <Button size="sm" variant={currentStatus.variant} className={cn('focus-visible:ring-none flex h-6 focus-visible:outline-none')}>
-                <currentStatus.icon />
-                {t(currentStatus.label)}
-            </Button>
-        );
-    }
+    const isActive = Number(row.original.status) === 1;
+    const disabled = !!row.original.deleted_at || !hasRole('service.update');
 
     return (
-        <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-                <Button size="sm" variant={currentStatus.variant} className={cn('focus-visible:ring-none flex h-6 focus-visible:outline-none')}>
-                    <currentStatus.icon />
-                    {t(currentStatus.label)}
-                    <ArrowDown01Icon className="-mr-1 h-4" />
-                </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent className="dropdown-menu-content" align="end">
-                <DropdownMenuLabel>
-                    {t('admin/common:actions.edit-item', {
-                        item: t('common:labels.status'),
-                    })}
-                </DropdownMenuLabel>
-                <DropdownMenuSeparator />
-                {userStatusOptions
-                    .filter((item) => item.value != row.original.status)
-                    .map((item) => {
-                        const statusDef = userStatuses[item.value];
-                        return (
-                            <DropdownMenuItem key={item.value} onClick={() => handleSwitch([row.original.id], 'status', item.value)}>
-                                <statusDef.icon className={cn('h-4 w-4', userStatuses[item.value].textColor)} />
-                                <Trans
-                                    i18nKey="admin/common:actions.mark-item-as"
-                                    values={{ as: t(item.label) }}
-                                    components={{ item: <span className={cn('-ml-[5px]', statusDef.textColor)} /> }}
-                                />
-                            </DropdownMenuItem>
-                        );
-                    })}
-            </DropdownMenuContent>
-        </DropdownMenu>
+        <div className="flex items-center gap-2">
+            <Switch
+                checked={isActive}
+                disabled={disabled}
+                aria-label={t('common:labels.status')}
+                onCheckedChange={(checked) => handleSwitch([row.original.id], 'status', checked ? 1 : 0)}
+            />
+            <span className={cn('text-xs', currentStatus.textColor)}>{t(currentStatus.label)}</span>
+        </div>
     );
 };
 
@@ -840,7 +811,7 @@ export default function Index({ pageProps }) {
                 id: 'status',
                 headerName: t('common:labels.status'),
                 header: ({ column }) => <DataTableColumnHeader column={column} title={t('common:labels.status')} />,
-                cell: ({ row }) => <StatusDropdown row={row} handleSwitch={handleSwitch} t={t} />,
+                cell: ({ row }) => <StatusSwitch row={row} handleSwitch={handleSwitch} t={t} />,
                 width: '100px',
             },
             {
