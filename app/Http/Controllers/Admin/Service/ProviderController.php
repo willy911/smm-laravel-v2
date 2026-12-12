@@ -210,6 +210,7 @@ class ProviderController extends Controller implements HasMiddleware
                 switch ($action) {
                     case 'trash':
                         if ($target->delete()) {
+                            $target->services()->delete();
                             AdminActivityLog::create([
                                 'admin_id'   => auth('admin')->user()->id,
                                 'ip_address' => request()->ip(),
@@ -224,6 +225,7 @@ class ProviderController extends Controller implements HasMiddleware
                         break;
                     case 'restore':
                         if ($target->trashed() && $target->restore()) {
+                            $target->services()->onlyTrashed()->restore();
                             AdminActivityLog::create([
                                 'admin_id'   => auth('admin')->user()->id,
                                 'ip_address' => request()->ip(),
@@ -237,8 +239,11 @@ class ProviderController extends Controller implements HasMiddleware
                         }
                         break;
                     case 'destroy':
-                        if ($target->delete() && $target->forceDelete()) {
-                            $target->serviceProviderConfiguration->forceDelete();
+                        if ($target->trashed()) {
+                            $target->services()->withTrashed()->forceDelete();
+                            $target->serviceProviderServices()->delete();
+                            $target->forceDelete();
+                            $target->serviceProviderConfiguration?->forceDelete();
                             AdminActivityLog::create([
                                 'admin_id'   => auth('admin')->user()->id,
                                 'ip_address' => request()->ip(),
