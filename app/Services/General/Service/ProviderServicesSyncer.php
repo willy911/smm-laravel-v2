@@ -140,6 +140,7 @@ class ProviderServicesSyncer
             // ID layanan lokal yang aktif, dikelompokkan per provider.
             $groupedActiveServices = Service::query()
                 ->where('status', '1')
+                ->where('is_auto_update_api', 1)
                 ->get(['service_provider_id', 'service_provider_service_id'])
                 ->groupBy('service_provider_id')
                 ->map(fn ($group) => $group->pluck('service_provider_service_id')->all())
@@ -248,6 +249,7 @@ class ProviderServicesSyncer
                         Service::query()
                             ->where('service_provider_id', $serviceProvider->id)
                             ->where('status', '1')
+                            ->where('is_auto_update_api', 1)
                             ->whereIn('service_provider_service_id', $missingIds)
                             ->get(['id', 'status'])
                             ->each(function (Service $service) use (&$result) {
@@ -266,6 +268,7 @@ class ProviderServicesSyncer
                     Service::query()
                         ->where('service_provider_id', $serviceProvider->id)
                         ->where('status', '0')
+                        ->where('is_auto_update_api', 1)
                         ->whereIn('service_provider_service_id', $liveServiceIds)
                         ->get(['id', 'status'])
                         ->each(function (Service $service) use (&$result) {

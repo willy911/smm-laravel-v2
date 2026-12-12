@@ -69,19 +69,9 @@ class GetServicesController extends Controller
             $apiCategories = [];
 
             // Deskripsi: normalisasi + pelengkapan lewat SATU pintu, sekali untuk seluruh batch.
-            // resolveDescriptions() bisa melakukan request scrape/endpoint per-provider,
-            // jadi tidak boleh dipanggil di dalam loop per-layanan.
-            $rawDescriptions = [];
-            foreach ($services as $svc) {
-                $rawServiceId = data_get($svc, $parseResponse->id);
-                if (!$rawServiceId) continue;
-                $rawDescription = isset($parseResponse->description) ? data_get($svc, $parseResponse->description) : null;
-                $parseTexts->each(function ($item) use (&$rawDescription) {
-                    $rawDescription = str_replace($item->from, $item->to, $rawDescription ?? '');
-                });
-                $rawDescriptions[$rawServiceId] = $rawDescription;
-            }
-            $descriptionMap = app(ProviderServicesFetcher::class)->resolveDescriptions($provider, $rawDescriptions);
+            // Bisa melakukan request scrape/endpoint per-provider, jadi wajib di luar loop per-layanan.
+            $descriptionMap = app(ProviderServicesFetcher::class)
+                ->resolveDescriptionsFromApi($provider, $parseResponse, $services, $parseTexts);
 
             foreach ($services as $svc) {
                 $category = data_get($svc, $parseResponse->category) ?? 'Uncategorized';

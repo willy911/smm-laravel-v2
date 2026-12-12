@@ -109,18 +109,11 @@ class FetchServiceCatOnCatController extends Controller
             // Deskripsi: normalisasi + pelengkapan lewat SATU pintu, sekali untuk seluruh batch.
             // Filter kategori disamakan dengan loop utama agar layanan yang tidak diimpor
             // tidak ikut memicu request deskripsi.
-            $rawDescriptions = [];
-            foreach ($services as $svc) {
-                if (data_get($svc, $parseResponse->category) !== $categoryApi) continue;
-                $rawServiceId = data_get($svc, $parseResponse->id);
-                if (!$rawServiceId) continue;
-                $rawDescription = isset($parseResponse->description) ? data_get($svc, $parseResponse->description) : null;
-                $parseTexts->each(function ($item) use (&$rawDescription) {
-                    $rawDescription = str_replace($item->from, $item->to, $rawDescription ?? '');
-                });
-                $rawDescriptions[$rawServiceId] = $rawDescription;
-            }
-            $descriptionMap = app(ProviderServicesFetcher::class)->resolveDescriptions($provider, $rawDescriptions);
+            $categoryServices = collect($services)->filter(
+                fn ($svc) => data_get($svc, $parseResponse->category) === $categoryApi
+            );
+            $descriptionMap = app(ProviderServicesFetcher::class)
+                ->resolveDescriptionsFromApi($provider, $parseResponse, $categoryServices, $parseTexts);
 
             foreach ($services as $svc) {
                 $category = data_get($svc, $parseResponse->category);

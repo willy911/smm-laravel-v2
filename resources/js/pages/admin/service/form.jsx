@@ -73,6 +73,7 @@ export default function Form({ pageProps, isCreateDialogOpened, setIsCreateDialo
             },
             other_configs: {
                 is_auto_update_price: !!Number(target.is_auto_update_price),
+                is_auto_update_api: target.is_auto_update_api === undefined || target.is_auto_update_api === null ? true : !!Number(target.is_auto_update_api),
                 is_manual_profit: !!Number(target.is_manual_profit),
                 is_refill_support: !!Number(target.is_refill_support),
                 is_cancel_support: !!Number(target.is_cancel_support),
@@ -109,6 +110,7 @@ export default function Form({ pageProps, isCreateDialogOpened, setIsCreateDialo
             },
             other_configs: {
                 is_auto_update_price: !!Number(target.is_auto_update_price),
+                is_auto_update_api: target.is_auto_update_api === undefined || target.is_auto_update_api === null ? true : !!Number(target.is_auto_update_api),
                 is_manual_profit: !!Number(target.is_manual_profit),
                 is_refill_support: !!Number(target.is_refill_support),
                 is_cancel_support: !!Number(target.is_cancel_support),
@@ -208,6 +210,7 @@ export default function Form({ pageProps, isCreateDialogOpened, setIsCreateDialo
                 },
                 other_configs: {
                     is_auto_update_price: !!Number(target.is_auto_update_price),
+                    is_auto_update_api: target.is_auto_update_api === undefined || target.is_auto_update_api === null ? true : !!Number(target.is_auto_update_api),
                     is_manual_profit: !!Number(target.is_manual_profit),
                     is_refill_support: !!Number(target.is_refill_support),
                     is_cancel_support: !!Number(target.is_cancel_support),
@@ -786,6 +789,25 @@ export default function Form({ pageProps, isCreateDialogOpened, setIsCreateDialo
                                     }}
                                 />
                                 <Label htmlFor="profitManual">Manual / Sell Price = Buy Price + Service Profit</Label>
+                            </div>
+                        </div>
+                        <div className="grid gap-2">
+                            <Label>Auto Update API</Label>
+                            <div className="flex items-center space-x-2">
+                                <Checkbox
+                                    id="isAutoUpdateApi"
+                                    checked={form.data.service.other_configs.is_auto_update_api}
+                                    onCheckedChange={(checked) => {
+                                        form.setData('service', {
+                                            ...form.data.service,
+                                            other_configs: {
+                                                ...form.data.service.other_configs,
+                                                is_auto_update_api: checked,
+                                            },
+                                        });
+                                    }}
+                                />
+                                <Label htmlFor="isAutoUpdateApi">Allow provider sync to update this service (status, price, description)</Label>
                             </div>
                         </div>
                         {form.data.service.other_configs.is_refill_support && (

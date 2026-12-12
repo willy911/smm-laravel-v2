@@ -59,6 +59,7 @@ return [
         'description_sync_successful' => 'Deskripsi berhasil disinkronkan dari provider.',
         'description_sync_unsupported' => 'Provider tidak mendukung sinkronisasi deskripsi.',
         'description_sync_failed' => 'Deskripsi gagal disinkronkan, tidak ada data dari provider.',
+        'description_sync_no_provider' => 'Provider ini belum memiliki data layanan tersimpan. Jalankan Sync Services terlebih dahulu.',
         'locale_base_locked' => 'Mata uang dasar (kurs 1.000000) tidak bisa dinonaktifkan.',
         'locale_last_active_locked' => 'Minimal satu mata uang harus tetap aktif.',
     ],

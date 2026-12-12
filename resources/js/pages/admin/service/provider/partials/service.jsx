@@ -72,7 +72,7 @@ export default function Service({ form }) {
             </div>
             <div className="grid gap-2">
                 <h5 className="text-base font-semibold">2. Request Parameters</h5>
-                {form.data.service.provider_configuration.services.params.map((param, index) => (
+                {(form.data.service.provider_configuration.services.params ?? []).map((param, index) => (
                     <div className="mb-3 flex items-end space-x-4" key={index}>
                         <div className="grid w-full grid-cols-3 items-start gap-4">
                             <div className="grid gap-2">
@@ -482,7 +482,7 @@ export default function Service({ form }) {
             </div>
             <div className="grid gap-2">
                 <h5 className="text-base font-semibold">5. Parse Text (Category, Name & Description)</h5>
-                {form.data.service.provider_configuration.services.parse_text.name.map((item, index) => (
+                {(form.data.service.provider_configuration.services.parse_text?.name ?? []).map((item, index) => (
                     <div className="mb-3 flex items-end space-x-4" key={index}>
                         <div className="grid w-full grid-cols-2 items-start gap-4">
                             <div className="grid gap-2">
@@ -490,7 +490,7 @@ export default function Service({ form }) {
                                 <Input
                                     value={item.from ?? ''}
                                     onChange={(e) => {
-                                        const updatedParseTexts = [...form.data.service.provider_configuration.services.parse_text.name];
+                                        const updatedParseTexts = [...(form.data.service.provider_configuration.services.parse_text?.name ?? [])];
                                         updatedParseTexts[index] = {
                                             ...updatedParseTexts[index],
                                             from: e.target.value,
@@ -521,7 +521,7 @@ export default function Service({ form }) {
                                 <Input
                                     value={item.to ?? ''}
                                     onChange={(e) => {
-                                        const updatedParseTexts = [...form.data.service.provider_configuration.services.parse_text.name];
+                                        const updatedParseTexts = [...(form.data.service.provider_configuration.services.parse_text?.name ?? [])];
                                         updatedParseTexts[index] = {
                                             ...updatedParseTexts[index],
                                             to: e.target.value,
@@ -553,7 +553,7 @@ export default function Service({ form }) {
                             variant="destructive"
                             size="sm"
                             onClick={() => {
-                                const updatedParseTexts = form.data.service.provider_configuration.services.parse_text.name.filter(
+                                const updatedParseTexts = (form.data.service.provider_configuration.services.parse_text?.name ?? []).filter(
                                     (column) => column.id !== item.id,
                                 );
                                 form.setData('service', {
@@ -589,7 +589,7 @@ export default function Service({ form }) {
                                     parse_text: {
                                         ...form.data.service.provider_configuration.services.parse_text,
                                         name: [
-                                            ...form.data.service.provider_configuration.services.parse_text.name,
+                                            ...(form.data.service.provider_configuration.services.parse_text?.name ?? []),
                                             { id: uuidv4(), from: '', to: '' },
                                         ],
                                     },
@@ -604,7 +604,7 @@ export default function Service({ form }) {
             <div className="grid gap-2">
                 <h5 className="text-base font-semibold">6. Parse Text (Service Type)</h5>
                 <div className="grid w-full grid-cols-4 items-start gap-4">
-                    {Object.entries(form.data.service.provider_configuration.services.parse_text.type).map(([key, value], index) => (
+                    {Object.entries(form.data.service.provider_configuration.services.parse_text?.type ?? {}).map(([key, value], index) => (
                         <div className="grid gap-2" key={index}>
                             <Label isRequired>
                                 {

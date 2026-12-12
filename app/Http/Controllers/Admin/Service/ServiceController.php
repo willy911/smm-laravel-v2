@@ -223,6 +223,7 @@ class ServiceController extends Controller implements HasMiddleware
             'is_refill_support'           => $request->boolean('service.other_configs.is_refill_support'),
             'is_cancel_support'           => $request->boolean('service.other_configs.is_cancel_support'),
             'is_auto_update_price'        => $request->boolean('service.other_configs.is_auto_update_price'),
+            'is_auto_update_api'          => $request->boolean('service.other_configs.is_auto_update_api', true),
             'is_manual_profit'            => $request->boolean('service.other_configs.is_manual_profit'),
             'refill_days'                 => $request->input('service.other_configs.refill_days') ?: 30,
             'refill_available_in_hours'   => $request->input('service.other_configs.refill_available_in_hours') ?: 1,
@@ -280,6 +281,7 @@ class ServiceController extends Controller implements HasMiddleware
             'is_refill_support'           => $request->boolean('service.other_configs.is_refill_support'),
             'is_cancel_support'           => $request->boolean('service.other_configs.is_cancel_support'),
             'is_auto_update_price'        => $request->boolean('service.other_configs.is_auto_update_price'),
+            'is_auto_update_api'          => $request->boolean('service.other_configs.is_auto_update_api', (bool) ($target->is_auto_update_api ?? true)),
             'is_manual_profit'            => $request->boolean('service.other_configs.is_manual_profit'),
             'refill_days'                 => $request->input('service.other_configs.refill_days'),
             'refill_available_in_hours'   => $request->input('service.other_configs.refill_available_in_hours'),
@@ -613,29 +615,18 @@ class ServiceController extends Controller implements HasMiddleware
                     $filteredServices = [];
                     $credentials = [];
                     $requestedIds = array_map('trim', explode(',', $request->input('service.id', '')));
-                    $maps = $serviceProviderConfig->parse_text->name;
+                    $maps = $serviceProviderConfig->parse_text->name ?? [];
                     $search  = collect($maps)->pluck('from')->toArray();
                     $replace = collect($maps)->pluck('to')->toArray();
-                    // Deskripsi: normalisasi + pelengkapan lewat SATU pintu, sekali untuk seluruh batch.
-                    // resolveDescriptions() bisa melakukan request scrape/endpoint per-provider, jadi
-                    // tidak boleh dipanggil di dalam loop per-layanan. Hanya id yang benar-benar akan
-                    // diimpor (sesuai filter by-id) yang disertakan agar sumber per-layanan tidak
-                    // menembak layanan yang tidak diminta.
-                    $rawDescriptions = [];
-                    foreach ($services as $service) {
-                        $rawServiceId = data_get($service, $serviceProviderConfig->parse_response->id);
-                        if (!$rawServiceId) continue;
-                        $shouldIncludeForDescription = $request->input('type') === 'by-id'
-                            ? in_array($rawServiceId, $requestedIds)
-                            : true;
-                        if (!$shouldIncludeForDescription) continue;
-                        $rawDescription = $serviceProviderConfig->parse_response->description
-                            ? data_get($service, $serviceProviderConfig->parse_response->description)
-                            : null;
-                        $rawDescription = str_replace($search, $replace, $rawDescription ?? '');
-                        $rawDescriptions[$rawServiceId] = $rawDescription;
-                    }
-                    $descriptionMap = app(ProviderServicesFetcher::class)->resolveDescriptions($serviceProvider, $rawDescriptions);
+                    $onlyIds = $request->input('type') === 'by-id' ? $requestedIds : null;
+                    // Deskripsi: satu pintu, sekali per batch (bisa request scrape/endpoint per-provider).
+                    $descriptionMap = app(ProviderServicesFetcher::class)->resolveDescriptionsFromApi(
+                        $serviceProvider,
+                        $serviceProviderConfig->parse_response,
+                        $services,
+                        $serviceProviderConfig->parse_text->name ?? [],
+                        $onlyIds
+                    );
                     foreach ($services as $service) {
                         $serviceId = data_get($service, $serviceProviderConfig->parse_response->id);
                         $category = strtr(data_get($service, $serviceProviderConfig->parse_response->category), []);
@@ -668,7 +659,7 @@ class ServiceController extends Controller implements HasMiddleware
                             ? in_array($serviceId, $requestedIds)
                             : true;
                         if ($shouldInclude) {
-                            $parseTexts = collect($serviceProviderConfig->parse_text->name);
+                            $parseTexts = collect($serviceProviderConfig->parse_text->name ?? []);
                             $parseTexts->each(function ($item) use (&$category, &$name) {
                                 $category = str_replace($item->from, $item->to, $category);
                                 $name = str_replace($item->from, $item->to, $name);
@@ -965,6 +956,7 @@ class ServiceController extends Controller implements HasMiddleware
 
             Service::query()
                 ->where('service_provider_id', $provider->id)
+                ->where('is_auto_update_api', 1)
                 ->whereIn('service_provider_service_id', array_keys($descriptions))
                 ->select(['id', 'service_provider_service_id', 'description'])
                 ->chunkById(200, function ($services) use ($descriptions, &$servicesUpdated) {

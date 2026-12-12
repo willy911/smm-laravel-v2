@@ -18,6 +18,7 @@ class SyncServicesFromProviderJob implements ShouldQueue
     {
         Service::where('service_provider_id', $this->providerId)
             ->where('status', 1)
+            ->where('is_auto_update_api', 1)
             ->whereNotExists(function ($q) {
                 $q->selectRaw(1)
                     ->from('service_provider_services as sps')
@@ -42,6 +43,7 @@ class SyncServicesFromProviderJob implements ShouldQueue
 
         Service::where('service_provider_id', $this->providerId)
             ->where('status', 0)
+            ->where('is_auto_update_api', 1)
             ->whereExists(function ($q) {
                 $q->selectRaw(1)
                     ->from('service_provider_services as sps')
@@ -66,6 +68,7 @@ class SyncServicesFromProviderJob implements ShouldQueue
 
         Service::where('service_provider_id', $this->providerId)
             ->where('status', 1)
+            ->where('is_auto_update_api', 1)
             ->whereExists(function ($q) {
                 $q->selectRaw(1)
                     ->from('service_provider_services as sps')
@@ -111,8 +114,9 @@ class SyncServicesFromProviderJob implements ShouldQueue
                         $updates['max'] = $newMax;
                     }
 
-                    if ($sps->description !== null
-                        && trim((string) $sps->description) !== trim((string) $service->description)
+                    if (trim((string) $service->description) === ''
+                        && $sps->description !== null
+                        && trim((string) $sps->description) !== ''
                     ) {
                         $updates['description'] = $sps->description;
                         $logs[] = [

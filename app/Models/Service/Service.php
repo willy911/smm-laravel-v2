@@ -41,6 +41,7 @@ class Service extends Model
         'status',
         'is_auto_update_price',
         'is_manual_profit',
+        'is_auto_update_api',
         'refill_available_in_hours',
         'deleted_at',
     ];

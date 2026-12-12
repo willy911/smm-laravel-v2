@@ -119,20 +119,28 @@ class FetchServiceSingleController extends Controller
             $parseResponse = $config->parse_response;
             $parseTexts = isset($config->parse_text->name) ? collect($config->parse_text->name) : collect();
 
-            // Deskripsi: normalisasi + pelengkapan lewat SATU pintu, sekali untuk seluruh batch.
-            // resolveDescriptions() bisa melakukan request scrape/endpoint per-provider,
-            // jadi tidak boleh dipanggil di dalam loop per-layanan.
-            $rawDescriptions = [];
-            foreach ($services as $svc) {
-                $rawServiceId = data_get($svc, $parseResponse->id);
-                if (!$rawServiceId) continue;
-                $rawDescription = isset($parseResponse->description) ? data_get($svc, $parseResponse->description) : null;
-                $parseTexts->each(function ($item) use (&$rawDescription) {
-                    $rawDescription = str_replace($item->from, $item->to, $rawDescription ?? '');
-                });
-                $rawDescriptions[$rawServiceId] = $rawDescription;
+            // Filter kategori DULU: deskripsi hanya diambil untuk layanan yang akan ditampilkan.
+            // Sebelumnya filter dilakukan setelah deskripsi, sehingga untuk provider besar
+            // kuota request habis pada 300 layanan pertama yang belum tentu dipilih user.
+            $filterCategory = $request->input('category');
+            if ($filterCategory) {
+                $services = array_values(array_filter(
+                    $services,
+                    fn ($svc) => (string) data_get($svc, $parseResponse->category) === (string) $filterCategory
+                ));
             }
-            $descriptionMap = app(ProviderServicesFetcher::class)->resolveDescriptions($provider, $rawDescriptions);
+
+            // Deskripsi: satu pintu (scrape/endpoint/API provider), dibatasi ke id yang ditampilkan saja.
+            $descriptionIds = [];
+            foreach ($services as $svc) {
+                $descriptionId = data_get($svc, $parseResponse->id);
+                if ($descriptionId) $descriptionIds[] = $descriptionId;
+            }
+
+            $descriptionMap = empty($descriptionIds)
+                ? []
+                : app(ProviderServicesFetcher::class)
+                    ->resolveDescriptionsFromApi($provider, $parseResponse, $services, $parseTexts, $descriptionIds);
 
             $result = [];
             foreach ($services as $svc) {
@@ -178,12 +186,6 @@ class FetchServiceSingleController extends Controller
                 ];
             }
 
-            // Filter by category if provided
-            $filterCategory = $request->input('category');
-            if ($filterCategory) {
-                $result = array_values(array_filter($result, fn($s) => (string) $s['category'] === (string) $filterCategory));
-            }
-
             return response()->json([
                 'status'        => true,
                 'message'       => 'Berhasil mengambil ' . count($result) . ' layanan.',
@@ -222,6 +224,21 @@ class FetchServiceSingleController extends Controller
             'is_cancel'            => 'nullable',
             'is_auto_update_price' => 'nullable',
         ]);
+
+        // Deskripsi: bila client tidak mengirim (mis. preview tidak membawa deskripsi),
+        // ambil dari sumber provider agar layanan tidak tersimpan tanpa deskripsi.
+        $incomingDescription = (string) ($request->input('description') ?? '');
+        if (trim($incomingDescription) === '') {
+            try {
+                $fetched = app(ProviderServicesFetcher::class)->descriptionsForIds(
+                    ServiceProvider::find($request->input('provider_id')),
+                    [(string) $request->input('service_id')]
+                );
+                $incomingDescription = (string) ($fetched[(string) $request->input('service_id')] ?? '');
+            } catch (\Throwable $e) {
+                // Non-fatal: layanan tetap disimpan tanpa deskripsi.
+            }
+        }
 
         // Check duplicate
         $exists = Service::where('service_provider_id', $request->input('provider_id'))
@@ -265,7 +282,7 @@ class FetchServiceSingleController extends Controller
             'profit'                      => $profit,
             'min'                         => $request->input('min'),
             'max'                         => $request->input('max'),
-            'description'                 => $request->input('description', ''),
+            'description'                 => $incomingDescription,
             'type'                        => $this->normalizeType($request->input('type')),
             'is_refill_support'           => $request->input('is_refill') ? '1' : '0',
             'is_cancel_support'           => $request->input('is_cancel') ? '1' : '0',
@@ -332,6 +349,26 @@ class FetchServiceSingleController extends Controller
             ? (float) $request->input('profit_value')
             : (float) ($profitConfig->value ?? 0);
 
+        // Deskripsi: ambil HANYA untuk layanan terpilih yang belum membawa deskripsi.
+        // Satu panggilan batch (bukan per item); gagal bersifat non-fatal.
+        $missingDescriptionIds = [];
+        foreach ($request->input('services', []) as $item) {
+            $providerServiceId = $item['service_id'] ?? null;
+            if ($providerServiceId && trim((string) ($item['description'] ?? '')) === '') {
+                $missingDescriptionIds[(string) $providerServiceId] = (string) $providerServiceId;
+            }
+        }
+
+        $fetchedDescriptions = [];
+        if (!empty($missingDescriptionIds)) {
+            try {
+                $fetchedDescriptions = app(ProviderServicesFetcher::class)
+                    ->descriptionsForIds($provider, array_values($missingDescriptionIds));
+            } catch (\Throwable $e) {
+                // Non-fatal: item tetap disimpan tanpa deskripsi.
+            }
+        }
+
         $created = 0;
         $skipped = 0;
         $failed  = 0;
@@ -372,7 +409,9 @@ class FetchServiceSingleController extends Controller
                     'profit'                      => $profit,
                     'min'                         => $item['min'],
                     'max'                         => $item['max'],
-                    'description'                 => $item['description'] ?? '',
+                    'description'                 => trim((string) ($item['description'] ?? '')) === ''
+                        ? (string) ($fetchedDescriptions[(string) $providerServiceId] ?? '')
+                        : $item['description'],
                     'type'                        => $this->normalizeType($item['type'] ?? null),
                     'is_refill_support'           => !empty($item['is_refill']) ? '1' : '0',
                     'is_cancel_support'           => !empty($item['is_cancel']) ? '1' : '0',

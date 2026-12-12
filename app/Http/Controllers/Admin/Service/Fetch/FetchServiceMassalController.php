@@ -68,19 +68,10 @@ class FetchServiceMassalController extends Controller
             $updated = 0;
 
             // Deskripsi: normalisasi + pelengkapan lewat SATU pintu, sekali untuk seluruh batch.
-            // Dihitung di luar loop karena method tersebut dapat melakukan request
-            // scrape/endpoint per-provider; memanggilnya per-layanan akan membanjiri provider.
-            $rawDescriptions = [];
-            foreach ($services as $svc) {
-                $rawServiceId = data_get($svc, $parseResponse->id);
-                if (!$rawServiceId) continue;
-                $rawDescription = isset($parseResponse->description) ? data_get($svc, $parseResponse->description) : null;
-                $parseTexts->each(function ($item) use (&$rawDescription) {
-                    $rawDescription = str_replace($item->from, $item->to, $rawDescription ?? '');
-                });
-                $rawDescriptions[$rawServiceId] = $rawDescription;
-            }
-            $descriptionMap = app(ProviderServicesFetcher::class)->resolveDescriptions($provider, $rawDescriptions);
+            // Dipanggil di luar loop karena dapat melakukan request scrape/endpoint per-provider
+            // (memanggilnya per-layanan akan membanjiri provider).
+            $descriptionMap = app(ProviderServicesFetcher::class)
+                ->resolveDescriptionsFromApi($provider, $parseResponse, $services, $parseTexts);
 
             foreach ($services as $svc) {
                 $category = data_get($svc, $parseResponse->category);
