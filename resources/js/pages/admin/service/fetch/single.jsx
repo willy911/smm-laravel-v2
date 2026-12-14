@@ -3,10 +3,12 @@ import { Badge } from '@/components/ui/badge';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import InputMask from '@/components/ui/input-mask';
 import { Label } from '@/components/ui/label';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
@@ -15,13 +17,11 @@ import { toast } from '@/hooks/use-toast';
 import { cn, createCurrencyFormatter } from '@/lib/utils';
 import { Link, usePage } from '@inertiajs/react';
 import axios from 'axios';
-import { ArrowLeft, Loader2 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, Check, ChevronsUpDown, Loader2 } from 'lucide-react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-// CSS statis aman diimpor di atas: urutan evaluasi CSS tidak bergantung pada global jQuery.
-import 'select2/dist/css/select2.min.css';
 
-// Nilai sentinel untuk Radix Select (SelectItem tidak boleh memakai value string kosong).
+// Nilai sentinel kategori API (state '' berarti semua kategori).
 const ALL_CATEGORIES = '__all_categories__';
 const EMPTY_CATEGORIES = '__empty_categories__';
 
@@ -33,143 +33,42 @@ function safeText(value) {
     return typeof value === 'object' ? JSON.stringify(value) : String(value);
 }
 
-// jQuery + Select2 dimuat DINAMIS: UMD/CJS select2 membaca instance jQuery
-// dari global (window.jQuery / require('jquery')) saat evaluasi, sehingga
-// global wajib ditetapkan sebelum `import('select2')` jalan — import statis
-// berurutan bisa membuat $.fn.select2 undefined. Promise di-cache modul
-// agar filter kategori dan combobox dialog memakai instance $ yang sama.
-let select2JQueryPromise = null;
-
-function loadSelect2() {
-    if (!select2JQueryPromise) {
-        select2JQueryPromise = (async () => {
-            const { default: $ } = await import('jquery');
-            window.jQuery = $;
-            window.$ = $;
-            const select2Module = await import('select2');
-            if ($.fn.select2) return $;
-            // Bundler dapat mengevaluasi select2 dengan salinan jQuery lain
-            // dari resolusi require('jquery') internalnya; bila instance itulah
-            // yang sudah memiliki plugin, pakai instance tersebut agar konsisten.
-            const moduleDefault = select2Module.default;
-            if (moduleDefault && moduleDefault.fn && moduleDefault.fn.select2) {
-                window.jQuery = moduleDefault;
-                window.$ = moduleDefault;
-                return moduleDefault;
-            }
-            // Pada bundle CJS murni, default import select2 adalah fungsi
-            // registrasi yang belum dipanggil bundler — panggil dengan $ kita.
-            if (typeof moduleDefault === 'function') {
-                moduleDefault(window, $);
-                if ($.fn.select2) return $;
-            }
-            return $;
-        })();
-    }
-    return select2JQueryPromise;
-}
-
-// Kaitkan <select> native dengan Select2.
-// - Perubahan dari Select2 dibaca lewat handler `change` jQuery langsung
-//   (bukan hanya React onChange, yang bisa terlewat saat jQuery mengubah
-//   value secara programatik); React onChange tetap dipasang di JSX sebagai
-//   fallback bila select2 gagal dimuat.
-// - Perubahan `value` dari luar (mis. reset saat provider diganti) disinkronkan
-//   dengan trigger `change.select2` — namespace khusus select2 untuk refresh
-//   tampilan tanpa memicu ulang handler `change` aplikasi.
-// - `disabled` mengikuti atribut native <select>: MutationObserver internal
-//   select2 menyinkronkannya ke tampilan.
-// - Perubahan placeholder / reinitializeKey menghancurkan & membangun ulang
-//   select2 (cleanup destroy) agar tidak ada opsi lama yang basi.
-function useSelect2({ placeholder, inDialog = false, value, onChange, reinitializeKey = '' }) {
-    const selectRef = useRef(null);
-    const jqueryRef = useRef(null);
-    const readyRef = useRef(false);
-    const onChangeRef = useRef(onChange);
-
-    useEffect(() => {
-        onChangeRef.current = onChange;
-    });
-
-    useEffect(() => {
-        const el = selectRef.current;
-        if (!el) return undefined;
-
-        let cancelled = false;
-        let $instance = null;
-        let initialized = false;
-        let changeHandler = null;
-
-        (async () => {
-            const $ = await loadSelect2();
-            if (cancelled || !el.isConnected) return;
-            $instance = $;
-            jqueryRef.current = $;
-            const dropdownParent = inDialog ? el.closest('[data-slot="dialog-content"]') || document.body : document.body;
-            // Nilai <select> yang dikendalikan React (termasuk perubahan selama
-            // loading) sudah tertera di DOM saat init, jadi terbaca apa adanya.
-            $(el).select2({
-                placeholder,
-                allowClear: false,
-                width: '100%',
-                dropdownParent,
-            });
-            initialized = true;
-            readyRef.current = true;
-            changeHandler = () => {
-                onChangeRef.current($(el).val() ?? '');
-            };
-            $(el).on('change', changeHandler);
-        })().catch(() => {
-            // Gagal memuat select2: <select> native tetap berfungsi tanpa search.
-        });
-
-        return () => {
-            cancelled = true;
-            readyRef.current = false;
-            if ($instance && initialized) {
-                if (changeHandler) $instance(el).off('change', changeHandler);
-                $instance(el).select2('destroy');
-            }
-        };
-    }, [placeholder, inDialog, reinitializeKey]);
-
-    useEffect(() => {
-        const el = selectRef.current;
-        const $ = jqueryRef.current;
-        if (!el || !$ || !readyRef.current) return;
-        if (String(el.value) !== String(value ?? '')) {
-            el.value = value ?? '';
-        }
-        $(el).trigger('change.select2');
-    }, [value]);
-
-    return selectRef;
-}
-
 function CategoryCombobox({ value, options, onChange }) {
-    const selectRef = useSelect2({
-        placeholder: 'Pilih kategori lokal...',
-        inDialog: true,
-        value: String(value ?? ''),
-        onChange,
-    });
+    const [open, setOpen] = useState(false);
+    const selected = options.find((option) => String(option.value) === String(value));
 
     return (
-        <select
-            ref={selectRef}
-            className="w-full"
-            value={String(value ?? '')}
-            onChange={(event) => onChange(event.target.value)}
-            aria-label="Kategori Lokal"
-        >
-            <option value="" />
-            {options.map((option) => (
-                <option key={String(option.value)} value={String(option.value)}>
-                    {safeText(option.label)}
-                </option>
-            ))}
-        </select>
+        <Popover open={open} onOpenChange={setOpen}>
+            <PopoverTrigger asChild>
+                <Button variant="outline" role="combobox" className={cn('w-full justify-between font-normal', !value && 'text-muted-foreground')}>
+                    <span className="truncate">{selected ? selected.label : 'Pilih kategori lokal...'}</span>
+                    <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                </Button>
+            </PopoverTrigger>
+            <PopoverContent className="w-[320px] p-0" align="start">
+                <Command>
+                    <CommandInput placeholder="Cari kategori..." className="h-9" />
+                    <CommandList>
+                        <CommandEmpty>Tidak ada kategori.</CommandEmpty>
+                        <CommandGroup>
+                            {options.map((option) => (
+                                <CommandItem
+                                    key={String(option.value)}
+                                    value={String(option.label)}
+                                    onSelect={() => {
+                                        onChange(String(option.value));
+                                        setOpen(false);
+                                    }}
+                                >
+                                    <span className="truncate">{option.label}</span>
+                                    <Check className={cn('ml-auto h-4 w-4', String(option.value) === String(value) ? 'opacity-100' : 'opacity-0')} />
+                                </CommandItem>
+                            ))}
+                        </CommandGroup>
+                    </CommandList>
+                </Command>
+            </PopoverContent>
+        </Popover>
     );
 }
 
@@ -221,6 +120,7 @@ export default function Single({ pageProps }) {
 
     const [providerId, setProviderId] = useState('');
     const [category, setCategory] = useState('');
+    const [categoryOpen, setCategoryOpen] = useState(false);
     const [categoryOptions, setCategoryOptions] = useState([]);
     const [categoriesLoading, setCategoriesLoading] = useState(false);
 
@@ -574,21 +474,16 @@ export default function Single({ pageProps }) {
         setBulkLoading(false);
     };
 
-    // Nilai yang ditampilkan select kategori: '' (placeholder) bila belum ada
-    // provider / sedang memuat, EMPTY bila provider tidak mengirim kategori,
-    // selainnya kategori terpilih atau ALL bila state category masih ''.
-    const categoryPlaceholder = !providerId ? 'Pilih provider dahulu' : categoriesLoading ? 'Memuat kategori...' : 'Pilih kategori...';
-    const categorySelectValue =
-        !providerId || categoriesLoading ? '' : categoryOptions.length === 0 ? EMPTY_CATEGORIES : category || ALL_CATEGORIES;
-
-    const categorySelectRef = useSelect2({
-        placeholder: categoryPlaceholder,
-        value: categorySelectValue,
-        onChange: handleCategoryChange,
-        // Key di JSX me-remount <select> tiap provider berubah; key tambahan ini
-        // memaksa destroy/re-init saat opsi selesai dimuat agar tidak ada opsi basi.
-        reinitializeKey: `${providerId}:${categoryOptions.length}`,
-    });
+    const selectedCategoryOption = categoryOptions.find((option) => String(option.value) === String(category));
+    const categoryTriggerLabel = !providerId
+        ? 'Pilih provider dahulu'
+        : categoriesLoading
+          ? 'Memuat kategori...'
+          : category === ''
+            ? 'Semua Kategori'
+            : selectedCategoryOption
+              ? safeText(selectedCategoryOption.label)
+              : 'Pilih kategori...';
 
     const priceValue = Number(form.display_original_price);
     const profitValue = Number(form.display_profit);
@@ -627,28 +522,69 @@ export default function Single({ pageProps }) {
 
                             <div className="grid gap-2">
                                 <Label isRequired>Kategori</Label>
-                                <select
-                                    key={providerId || '__no_provider__'}
-                                    ref={categorySelectRef}
-                                    className="w-full"
-                                    value={categorySelectValue}
-                                    disabled={!providerId || categoriesLoading}
-                                    onChange={(event) => handleCategoryChange(event.target.value)}
-                                    aria-label="Kategori"
-                                >
-                                    <option value="" />
-                                    <option value={ALL_CATEGORIES}>Semua Kategori</option>
-                                    {categoryOptions.map((option) => (
-                                        <option key={String(option.value)} value={String(option.value)}>
-                                            {safeText(option.label)}
-                                        </option>
-                                    ))}
-                                    {!categoriesLoading && categoryOptions.length === 0 && (
-                                        <option value={EMPTY_CATEGORIES} disabled>
-                                            (provider tidak mengirim kategori)
-                                        </option>
-                                    )}
-                                </select>
+                                <Popover open={categoryOpen} onOpenChange={setCategoryOpen}>
+                                    <PopoverTrigger asChild>
+                                        <Button
+                                            variant="outline"
+                                            role="combobox"
+                                            disabled={!providerId || categoriesLoading}
+                                            className={cn(
+                                                'w-full justify-between font-normal',
+                                                (!providerId || categoriesLoading) && 'text-muted-foreground',
+                                            )}
+                                        >
+                                            <span className="truncate">{categoryTriggerLabel}</span>
+                                            <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
+                                        </Button>
+                                    </PopoverTrigger>
+                                    <PopoverContent className="w-[320px] p-0" align="start">
+                                        <Command>
+                                            <CommandInput placeholder="Cari kategori..." className="h-9" />
+                                            <CommandList>
+                                                <CommandEmpty>Tidak ada kategori.</CommandEmpty>
+                                                <CommandGroup>
+                                                    <CommandItem
+                                                        value="Semua Kategori"
+                                                        onSelect={() => {
+                                                            handleCategoryChange(ALL_CATEGORIES);
+                                                            setCategoryOpen(false);
+                                                        }}
+                                                    >
+                                                        <span className="truncate">Semua Kategori</span>
+                                                        <Check className={cn('ml-auto h-4 w-4', category === '' ? 'opacity-100' : 'opacity-0')} />
+                                                    </CommandItem>
+                                                    {categoryOptions.map((option) => (
+                                                        <CommandItem
+                                                            key={String(option.value)}
+                                                            value={safeText(option.label)}
+                                                            onSelect={() => {
+                                                                handleCategoryChange(String(option.value));
+                                                                setCategoryOpen(false);
+                                                            }}
+                                                        >
+                                                            <span className="truncate">{safeText(option.label)}</span>
+                                                            <Check
+                                                                className={cn(
+                                                                    'ml-auto h-4 w-4',
+                                                                    String(option.value) === String(category) ? 'opacity-100' : 'opacity-0',
+                                                                )}
+                                                            />
+                                                        </CommandItem>
+                                                    ))}
+                                                    {!categoriesLoading && categoryOptions.length === 0 && (
+                                                        <CommandItem
+                                                            value="(provider tidak mengirim kategori)"
+                                                            disabled
+                                                            onSelect={() => handleCategoryChange(EMPTY_CATEGORIES)}
+                                                        >
+                                                            <span className="truncate">(provider tidak mengirim kategori)</span>
+                                                        </CommandItem>
+                                                    )}
+                                                </CommandGroup>
+                                            </CommandList>
+                                        </Command>
+                                    </PopoverContent>
+                                </Popover>
                                 {categoriesLoading && (
                                     <span className="text-muted-foreground flex items-center gap-1 text-xs">
                                         <Loader2 className="h-3 w-3 animate-spin" /> Memuat kategori...
