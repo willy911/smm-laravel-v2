@@ -362,3 +362,57 @@ button {
         height: 0;
     }
 }
+
+/*
+  Select2 — samakan dengan tema komponen ui agar menyatu:
+  tinggi selection 2.5rem, border dari token --input, radius dari token --radius,
+  dropdown dari token --popover dan selalu di atas konten dialog Radix/Base UI.
+*/
+.select2-container .select2-selection--single {
+    height: 2.5rem;
+    border-color: var(--input);
+    border-radius: calc(var(--radius) - 2px);
+    background-color: var(--background);
+}
+
+.select2-container--default .select2-selection--single .select2-selection__rendered {
+    padding-left: 0.75rem;
+    line-height: calc(2.5rem - 2px);
+    color: var(--foreground);
+}
+
+.select2-container--default .select2-selection--single .select2-selection__placeholder {
+    color: var(--muted-foreground);
+}
+
+.select2-container--default .select2-selection--single .select2-selection__arrow {
+    height: 2.5rem;
+}
+
+.select2-container--default.select2-container--focus .select2-selection--single {
+    border-color: var(--ring);
+    outline: 1px solid var(--ring);
+}
+
+.select2-container--disabled .select2-selection--single {
+    background-color: var(--muted);
+}
+
+.select2-container .select2-dropdown {
+    z-index: 9999;
+    overflow: hidden;
+    border-color: var(--border);
+    border-radius: calc(var(--radius) - 2px);
+    background-color: var(--popover);
+    color: var(--popover-foreground);
+}
+
+.select2-container--default .select2-results__option--highlighted[aria-selected] {
+    background-color: var(--accent);
+    color: var(--accent-foreground);
+}
+
+.select2-container--default .select2-results__option[aria-selected='true'] {
+    background-color: var(--muted);
+    color: var(--foreground);
+}
