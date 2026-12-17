@@ -35,7 +35,10 @@ class ProfileController extends Controller
                 ]
             ], 401, [], JSON_PRETTY_PRINT);
         }
-        $localeId = Locale::find(1);
+        $localeId = $user->locale ?: Locale::find(1);
+        $usdRate = $localeId ? (float) $localeId->usd_rate : 1.0;
+        $usdRateBuy = $localeId ? (float) $localeId->usd_rate_buy : 0.0;
+        $maxDecimalDigits = $localeId ? (int) $localeId->max_decimal_digits : 0;
         return response()->json([
             'status' => true,
             'data'   => [
@@ -44,22 +47,25 @@ class ProfileController extends Controller
                 'email' => $user->email,
                 'whatsapp' => $user->whatsapp,
                 'balance' => round(
-                    (float) $user->balance * $localeId->usd_rate,
-                    (int) $localeId->max_decimal_digits
+                    (float) $user->balance * $usdRate,
+                    $maxDecimalDigits
                 ),
+                'currency' => $localeId ? $localeId->currency_code : null,
+                'kurs_rate' => (float) ($usdRateBuy > 0 ? $usdRateBuy : $usdRate),
+                'kurs_display' => (float) $usdRate,
                 'orders' => round(
                     Order::where([
                         ['user_id', $user->id],
                         ['status', 'completed']
-                    ])->sum('price') * $localeId->usd_rate,
-                    (int) $localeId->max_decimal_digits
+                    ])->sum('price') * $usdRate,
+                    $maxDecimalDigits
                 ),
                 'deposits' => round(
                     Deposit::where([
                         ['user_id', $user->id],
                         ['status', 'success']
-                    ])->sum('amount') * $localeId->usd_rate,
-                    (int) $localeId->max_decimal_digits
+                    ])->sum('amount') * $usdRate,
+                    $maxDecimalDigits
                 ),
                 'joined_at'   => date('Y-m-d', strtotime($user->created_at)),
             ],

@@ -18,6 +18,7 @@ class Locale extends Model
         'currency_symbol',
         'language_name',
         'usd_rate',
+        'usd_rate_buy',
         'locale',
         'locale_code',
         'max_decimal_digits',

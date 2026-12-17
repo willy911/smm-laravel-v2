@@ -32,7 +32,23 @@ class KursSync extends Command
             $locales = $query->get();
 
             // Fallback er-api hanya ditarik sekali per run, dibagikan antar locale.
+            // Dipakai juga sebagai sumber konfirmasi pada guard deviasi ekstrem di bawah.
             $erapiRates = null;
+            $ambilErapiRates = function (string $currency) use (&$erapiRates) {
+                if ($erapiRates === null) {
+                    try {
+                        $data = Http::timeout(10)->get('https://open.er-api.com/v6/latest/USD')->json();
+                        if (($data['result'] ?? null) === 'success' && isset($data['rates'][$currency])
+                            && is_numeric($data['rates'][$currency]) && $data['rates'][$currency] > 0) {
+                            $erapiRates = $data['rates'];
+                        }
+                    } catch (\Throwable $e) {
+                        $this->warn('Fallback open.er-api.com gagal: '.$e->getMessage());
+                    }
+                }
+
+                return $erapiRates;
+            };
 
             $targets = 0;
             foreach ($locales as $l) {
@@ -52,6 +68,7 @@ class KursSync extends Command
 
                     $tengah = null;
                     $sumber = null;
+                    $dariYahoo = false;
 
                     // 1) Yahoo Finance — ticker langsung USD{CUR}=X, lalu terbalik {CUR}USD=X.
                     try {
@@ -68,6 +85,7 @@ class KursSync extends Command
                         if (is_numeric($price) && $price > 0 && !$chartError) {
                             $tengah = (float) $price;
                             $sumber = 'Yahoo Finance (realtime)';
+                            $dariYahoo = true;
                         } else {
                             throw new \RuntimeException('Ticker USD'.$currency.'=X tidak memberi harga.');
                         }
@@ -85,6 +103,7 @@ class KursSync extends Command
                             if (is_numeric($price) && $price > 0) {
                                 $tengah = 1 / (float) $price;
                                 $sumber = 'Yahoo Finance (realtime, invers)';
+                                $dariYahoo = true;
                             } else {
                                 throw new \RuntimeException('Ticker '.$currency.'USD=X tidak memberi harga.');
                             }
@@ -95,17 +114,7 @@ class KursSync extends Command
 
                     // 2) Fallback open.er-api.com — harian, ditarik sekali per run.
                     if ($tengah === null) {
-                        if ($erapiRates === null) {
-                            try {
-                                $data = Http::timeout(10)->get('https://open.er-api.com/v6/latest/USD')->json();
-                                if (($data['result'] ?? null) === 'success' && isset($data['rates'][$currency])
-                                    && is_numeric($data['rates'][$currency]) && $data['rates'][$currency] > 0) {
-                                    $erapiRates = $data['rates'];
-                                }
-                            } catch (\Throwable $e) {
-                                $this->warn('Fallback open.er-api.com gagal: '.$e->getMessage());
-                            }
-                        }
+                        $erapiRates = $ambilErapiRates($currency);
                         if (is_array($erapiRates) && isset($erapiRates[$currency])
                             && is_numeric($erapiRates[$currency]) && $erapiRates[$currency] > 0) {
                             $tengah = (float) $erapiRates[$currency];
@@ -118,6 +127,40 @@ class KursSync extends Command
                         $this->warn($currency.': kurs tidak tersedia dari semua sumber, dilewati.');
 
                         continue;
+                    }
+
+                    // Guard deviasi ekstrem: tolak lonjakan >20% dari kurs_tengah tersimpan
+                    // yang hanya didukung satu sumber, agar satu cetakan harga keliru dari
+                    // Yahoo/er-api tidak langsung meracuni DB. Ini penting karena API membaca
+                    // kurs langsung dari DB sedangkan web memakai cache props Inertia —
+                    // kurs yang melonjak sesaat menghasilkan saldo API yang tiba-tiba jauh
+                    // berbeda dari tampilan web.
+                    // Tradeoff: pergerakan nyata >20% dalam sehari akan tertunda sampai
+                    // sumber kedua sejalan (fallback er-api bersifat harian), demi mencegah
+                    // kurs keliru sesaat merusak saldo API. Sync pertama (prev kosong/0)
+                    // tidak dijaga.
+                    $prev = is_numeric($l->kurs_tengah ?? null) ? (float) $l->kurs_tengah : 0.0;
+                    if ($prev > 0 && abs($tengah - $prev) / $prev > 0.20) {
+                        if ($dariYahoo) {
+                            // Yahoo menyimpang ekstrem: wajib konfirmasi sumber kedua (er-api).
+                            $erapiRates = $ambilErapiRates($currency);
+                            $erapiNilai = (is_array($erapiRates) && isset($erapiRates[$currency])
+                                && is_numeric($erapiRates[$currency]) && $erapiRates[$currency] > 0)
+                                ? (float) $erapiRates[$currency] : null;
+
+                            if ($erapiNilai === null || abs($erapiNilai - $tengah) / $tengah > 0.20) {
+                                $this->warn($currency.': deviasi ekstrem dari kurs_tengah tersimpan — tengah='.round($tengah, 6).' tersimpan='.round($prev, 6).' sumber='.$sumber.', konfirmasi er-api '.
+                                    ($erapiNilai === null ? 'tidak tersedia' : 'tidak sepakat (er-api='.round($erapiNilai, 6).')').'; locale dilewati tanpa update.');
+
+                                continue;
+                            }
+                            // Dua sumber sepakat ada pergerakan ekstrem nyata → lanjut update.
+                        } else {
+                            // Sumber tunggal er-api menyimpang ekstrem → tidak ada konfirmasi.
+                            $this->warn($currency.': deviasi ekstrem dari kurs_tengah tersimpan — tengah='.round($tengah, 6).' tersimpan='.round($prev, 6).' sumber='.$sumber.'; hanya satu sumber (er-api), locale dilewati tanpa update.');
+
+                            continue;
+                        }
                     }
 
                     $jual = round($tengah * (1 + $spread / 200), 6);

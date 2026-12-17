@@ -18,6 +18,7 @@ use App\Models\Order\Order;
 use App\Models\User\User;
 use Illuminate\Http\Request;
 use App\Http\Controllers\Controller;
+use App\Models\Locale;
 use App\Models\Order\OrderCancel;
 use App\Models\Order\OrderRefill;
 use App\Models\Service\Service;
@@ -63,12 +64,23 @@ class V2Controller extends Controller
     public function profile(Request $request)
     {
         $checkUser = $user = User::with('locale')->whereJsonContains('api->api_key', $request->input('key'))->first();
+        if (!$user) {
+            return response()->json([
+                'error' => 'Invalid API Key'
+            ], 401, [], JSON_PRETTY_PRINT);
+        }
+        $locale = $user->locale ?: Locale::find(1);
+        $usdRate = $locale ? (float) $locale->usd_rate : 1.0;
+        $usdRateBuy = $locale ? (float) $locale->usd_rate_buy : 0.0;
+        $maxDecimalDigits = $locale ? (int) $locale->max_decimal_digits : 0;
         return response()->json([
             'balance' => round(
-                (float) $user->locale->usd_rate * $user->balance,
-                (int) $user->locale->max_decimal_digits
+                (float) $user->balance * $usdRate,
+                $maxDecimalDigits
             ),
-            'currency' => $user->locale->currency_code,
+            'currency' => $locale ? $locale->currency_code : null,
+            'kurs_rate' => (float) ($usdRateBuy > 0 ? $usdRateBuy : $usdRate),
+            'kurs_display' => (float) $usdRate,
         ], 200, [], JSON_PRETTY_PRINT);
     }
 
