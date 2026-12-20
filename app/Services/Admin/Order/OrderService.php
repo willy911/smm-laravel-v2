@@ -48,21 +48,21 @@ class OrderService
             $query->whereIn('ordered_via', explode(',', $this->request->input('filter.ordered_via')));
         }
         if ($this->request->filled('filter.search')) {
-            $searchTerm = $this->request->input('filter.search');
-            if (is_numeric($searchTerm)) {
-                $query->where(function ($query) use ($searchTerm) {
-                    $query->where('id', (int) $searchTerm);
-                    $query->orWhere('service_provider_order_id', (int) $searchTerm);
-                });
-            } elseif (preg_match('/^(\d+(,\s*\d+)*)$/', $searchTerm)) {
-                $ids = array_map('trim', explode(',', $searchTerm));
-                $query->where(function ($query) use ($ids) {
-                    $query->whereIn('id', $ids);
-                    $query->orWhereIn('service_provider_order_id', $ids);
-                });
-            } else {
-                $query->whereLike('target', '%' . $searchTerm . '%');
-            }
+            $searchTerm = trim((string) $this->request->input('filter.search'));
+            $like = '%' . $searchTerm . '%';
+            $query->where(function ($query) use ($searchTerm, $like) {
+                $query->whereLike('target', $like)
+                    ->orWhereLike('service_provider_order_id', $like);
+
+                if (is_numeric($searchTerm)) {
+                    $query->orWhere('id', (int) $searchTerm)
+                        ->orWhere('service_provider_order_id', (int) $searchTerm);
+                } elseif (preg_match('/^(\d+(,\s*\d+)*)$/', $searchTerm)) {
+                    $ids = array_map('trim', explode(',', $searchTerm));
+                    $query->orWhereIn('id', $ids)
+                        ->orWhereIn('service_provider_order_id', $ids);
+                }
+            });
         }
         return $query;
     }
