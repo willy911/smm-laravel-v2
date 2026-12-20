@@ -30,6 +30,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\RateLimiter;
 use App\Services\Admin\Order\OrderService;
+use App\Services\General\Service\ProviderResponseParser;
 use App\Tables\User\Order as OrderTable;
 use App\Enums\Order\Order as OrderEnum;
 use App\Jobs\SendApiOrderRequest;
@@ -165,7 +166,7 @@ class CancelController extends Controller
             if ($response->ok() == true) {
                 $order->updated_at = now();
                 $order->save();
-                $serviceProviderOrderCancelID = data_get($response->object(), $order->service->serviceProvider->serviceProviderConfiguration->order_cancel_create_configuration->parse_response->order_cancel_id);
+                $serviceProviderOrderCancelID = ProviderResponseParser::extract($response->object(), $order->service->serviceProvider->serviceProviderConfiguration->order_cancel_create_configuration->parse_response->order_cancel_id ?? null);
                 $credentials['service_provider_order_cancel_id'] = $serviceProviderOrderCancelID;
                 $credentials['service_provider_order_cancel_log'] = $response->json();
                 if ($serviceProviderOrderCancelID) {

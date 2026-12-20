@@ -29,6 +29,7 @@ use Throwable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 use App\Http\Controllers\Controller;
+use App\Services\General\Service\ProviderResponseParser;
 
 class OrderRefillController extends Controller
 {
@@ -140,7 +141,7 @@ class OrderRefillController extends Controller
                     'form_params' => $formData
                 ]);
                 if ($response->ok() == true) {
-                    if ($serviceProviderOrderRefillID = data_get($response->object(), $serviceProviderConfig->parse_response->order_refill_id)) {
+                    if ($serviceProviderOrderRefillID = ProviderResponseParser::extract($response->object(), $serviceProviderConfig->parse_response->order_refill_id ?? null)) {
                         $orderRefillRespons = true;
                         $credentials['service_provider_order_refill_id'] = $serviceProviderOrderRefillID;
                         $credentials['service_provider_order_refill_log'] = $response->json();

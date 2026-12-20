@@ -27,6 +27,7 @@ use App\Tables\User\OrderRefill as OrderRefillTable;
 use App\Enums\Order\OrderRefill as OrderRefillEnum;
 use App\Models\Order\OrderCancel;
 use App\Models\Order\OrderRefill;
+use App\Services\General\Service\ProviderResponseParser;
 use App\Services\User\OrderService;
 use Carbon\CarbonInterval;
 use Illuminate\Http\Client\Pool;
@@ -163,7 +164,7 @@ class OrderController extends Controller
             if ($response->ok() == true) {
                 $order->updated_at = now();
                 $order->save();
-                if ($serviceProviderOrderRefillID = data_get($response->object(), $order->service->serviceProvider->serviceProviderConfiguration->order_refill_create_configuration->parse_response->order_refill_id)) {
+                if ($serviceProviderOrderRefillID = ProviderResponseParser::extract($response->object(), $order->service->serviceProvider->serviceProviderConfiguration->order_refill_create_configuration->parse_response->order_refill_id ?? null)) {
                     $credentials['service_provider_order_refill_id'] = $serviceProviderOrderRefillID;
                     $credentials['service_provider_order_refill_log'] = $response->json();
                 }
@@ -341,7 +342,7 @@ class OrderController extends Controller
             if ($response->ok() == true) {
                 $order->updated_at = now();
                 $order->save();
-                $serviceProviderOrderCancelID = data_get($response->object(), $order->service->serviceProvider->serviceProviderConfiguration->order_cancel_create_configuration->parse_response->order_cancel_id);
+                $serviceProviderOrderCancelID = ProviderResponseParser::extract($response->object(), $order->service->serviceProvider->serviceProviderConfiguration->order_cancel_create_configuration->parse_response->order_cancel_id ?? null);
                 $credentials['service_provider_order_cancel_id'] = $serviceProviderOrderCancelID;
                 $credentials['service_provider_order_cancel_log'] = $response->json();
                 if ($serviceProviderOrderCancelID) {

@@ -27,6 +27,7 @@ use App\Models\Service\ServiceProviderResponse;
 use App\Models\User\UserActivityLog;
 use App\Models\User\UserBalanceLog;
 use App\Rules\MultipleOrderRefID;
+use App\Services\General\Service\ProviderResponseParser;
 use Carbon\CarbonInterval;
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
@@ -630,7 +631,7 @@ class V2Controller extends Controller
                     'form_params' => $formData
                 ]);
                 if ($response->ok() == true) {
-                    if ($serviceProviderOrderRefillID = data_get($response->object(), $serviceProviderConfig->parse_response->order_refill_id)) {
+                    if ($serviceProviderOrderRefillID = ProviderResponseParser::extract($response->object(), $serviceProviderConfig->parse_response->order_refill_id ?? null)) {
                         $orderRefillRespons = true;
                         $credentials['service_provider_order_refill_id'] = $serviceProviderOrderRefillID;
                         $credentials['service_provider_order_refill_log'] = $response->json();
@@ -823,7 +824,7 @@ class V2Controller extends Controller
                     'form_params' => $formData
                 ]);
                 if ($response->ok() == true) {
-                    if ($serviceProviderOrderCancelID = data_get($response->object(), $serviceProviderConfig->parse_response->order_cancel_id)) {
+                    if ($serviceProviderOrderCancelID = ProviderResponseParser::extract($response->object(), $serviceProviderConfig->parse_response->order_cancel_id ?? null)) {
                         $orderCancelResponse = true;
                         $credentials['service_provider_order_cancel_id'] = $serviceProviderOrderCancelID;
                         $credentials['service_provider_order_cancel_log'] = $response->json();

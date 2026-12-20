@@ -27,6 +27,7 @@ use Throwable;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
 use App\Http\Controllers\Controller;
+use App\Services\General\Service\ProviderResponseParser;
 
 class OrderCancelController extends Controller
 {
@@ -109,7 +110,7 @@ class OrderCancelController extends Controller
                     'form_params' => $formData
                 ]);
                 if ($response->ok() == true) {
-                    if ($serviceProviderOrderCancelID = data_get($response->object(), $serviceProviderConfig->parse_response->order_cancel_id)) {
+                    if ($serviceProviderOrderCancelID = ProviderResponseParser::extract($response->object(), $serviceProviderConfig->parse_response->order_cancel_id ?? null)) {
                         $orderCancelResponse = true;
                         $credentials['service_provider_order_cancel_id'] = $serviceProviderOrderCancelID;
                         $credentials['service_provider_order_cancel_log'] = $response->json();
