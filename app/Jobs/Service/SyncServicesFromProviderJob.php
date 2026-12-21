@@ -166,10 +166,9 @@ class SyncServicesFromProviderJob implements ShouldQueue
                         ];
                     }
 
-                    if (!$service->is_auto_update_price && !$service->is_manual_profit) {
-                        continue;
-                    }
-
+                    // Update non-harga (min/max/description/type/refill/cancel) harus
+                    // tetap diterapkan walau auto-update harga & manual profit mati;
+                    // perubahan harga/profit/original_price tetap dijaga blok di bawah.
                     if ($service->is_auto_update_price || $service->is_manual_profit) {
                         $profit = $service->is_manual_profit
                             ? $service->profit

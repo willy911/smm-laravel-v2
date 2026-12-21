@@ -875,9 +875,12 @@ class ServiceController extends Controller implements HasMiddleware
 
     /**
      * Sync manual deskripsi layanan dari satu provider (tombol Sync Deskripsi).
-     * Mengambil deskripsi dari sumber provider (scrape bulk -> endpoint per-service
-     * -> API provider) via ProviderServicesFetcher::descriptionsForIds(), memperbarui
-     * service_provider_services lalu menyebarluaskannya ke tabel services dengan log ServiceUpdate.
+     * Kelayakan provider dicek lewat ProviderServicesFetcher::supportsDescriptionFetch()
+     * (termasuk deteksi generik endpoint Perfect Panel dari base URL layanan).
+     * ID layanan diambil gabungan dari service_provider_services + services agar
+     * layanan yang belum punya baris mirror tetap ter-sync. Sumber deskripsi diambil
+     * via ProviderServicesFetcher::descriptionsForIds(), lalu memperbarui
+     * service_provider_services dan menyebarluaskannya ke tabel services dengan log ServiceUpdate.
      */
     public function syncProviderDescriptions(Request $request)
     {
@@ -902,11 +905,7 @@ class ServiceController extends Controller implements HasMiddleware
 
             $config = optional($provider->serviceProviderConfiguration->services_configuration);
 
-            $hasScrape   = !empty($config->descriptions_scrape->enabled);
-            $hasEndpoint = !empty($config->descriptions_endpoint->enabled);
-            $hasApiDesc  = !empty($config->parse_response->description);
-
-            if (!$hasScrape && !$hasEndpoint && !$hasApiDesc) {
+            if (!ProviderServicesFetcher::supportsDescriptionFetch($config)) {
                 return response()->json([
                     'status'  => false,
                     'message' => __('admin/common.toast.description_sync_unsupported'),
@@ -916,7 +915,17 @@ class ServiceController extends Controller implements HasMiddleware
             $rows = \App\Models\Service\ServiceProviderService::where('service_provider_id', $provider->id)
                 ->get(['id', 'service_provider_service_id', 'description']);
 
-            if ($rows->isEmpty()) {
+            $providerServiceIds = $rows->pluck('service_provider_service_id')->all();
+
+            $localServiceIds = \App\Models\Service\Service::query()
+                ->where('service_provider_id', $provider->id)
+                ->whereNotNull('service_provider_service_id')
+                ->pluck('service_provider_service_id')
+                ->all();
+
+            $serviceIds = array_values(array_unique(array_merge($providerServiceIds, $localServiceIds)));
+
+            if (empty($serviceIds)) {
                 return response()->json([
                     'status'  => false,
                     'message' => __('admin/common.toast.description_sync_no_provider'),
@@ -926,7 +935,7 @@ class ServiceController extends Controller implements HasMiddleware
             set_time_limit(0);
 
             $descriptions = app(ProviderServicesFetcher::class)
-                ->descriptionsForIds($provider, $rows->pluck('service_provider_service_id')->all());
+                ->descriptionsForIds($provider, $serviceIds);
 
             if (empty($descriptions)) {
                 return response()->json([

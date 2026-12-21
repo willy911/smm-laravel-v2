@@ -274,6 +274,32 @@ class ProviderServicesFetcher
     }
 
     /**
+     * Apakah konfigurasi layanan provider punya minimal satu sumber deskripsi
+     * yang bisa dipakai: descriptions_scrape aktif, descriptions_endpoint aktif,
+     * parse_response.description terisi, atau endpoint layanan bisa diturunkan
+     * menjadi template generik Perfect Panel. MURNI STATIS (tanpa DB/HTTP/model).
+     */
+    public static function supportsDescriptionFetch(mixed $config): bool
+    {
+        if (!is_object($config)) {
+            return false;
+        }
+
+        if (!empty($config->descriptions_scrape->enabled)
+            || !empty($config->descriptions_endpoint->enabled)
+            || !empty($config->parse_response->description)
+        ) {
+            return true;
+        }
+
+        $endpoint = $config->endpoint ?? null;
+
+        return static::buildPerfectPanelDescriptionUrlTemplate(
+            is_string($endpoint) ? $endpoint : (is_scalar($endpoint) ? (string) $endpoint : null)
+        ) !== null;
+    }
+
+    /**
      * Payload endpoint deskripsi standar platform dianggap valid HANYA bila
      * berupa array dengan key `description` bernilai string (termasuk kosong)
      * atau null. MURNI STATIS (tanpa DB/HTTP/model).
