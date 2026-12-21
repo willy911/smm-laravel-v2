@@ -288,71 +288,51 @@ export default function Index({ pageProps }) {
                                     <p>{row.getIsExpanded() ? t('common:tooltips.close-detail') : t('common:tooltips.open-detail')}</p>
                                 </TooltipContent>
                             </Tooltip>
-                            {row.original.status === 'pending' ? (
+                            {row.original.status === 'pending' && (
                                 <Tooltip>
-                                    <TooltipTrigger asChild>
-                                        <Button
-                                            size="icon"
-                                            variant="destructive"
-                                            className="h-6 w-6"
-                                            onClick={() => handleSwitch(row.original.id, 'status', 'canceled')}
-                                        >
-                                            <CancelCircleIcon className="h-4 w-4" />
-                                        </Button>
-                                    </TooltipTrigger>
+                                    <AlertDialog>
+                                        <AlertDialogTrigger asChild>
+                                            <TooltipTrigger asChild>
+                                                <Button size="icon" variant="destructive" className="size-6">
+                                                    <CancelCircleHalfDotIcon className="h-4 w-4" />
+                                                </Button>
+                                            </TooltipTrigger>
+                                        </AlertDialogTrigger>
+                                        <AlertDialogContent isBlur>
+                                            <AlertDialogHeader className="text-left">
+                                                <div className="flex items-start gap-3">
+                                                    <div className="mt-0.5 rounded-md bg-amber-100 p-1.5 text-amber-700 ring-1 ring-amber-200 dark:bg-amber-900/20 dark:text-amber-400 dark:ring-amber-900/40">
+                                                        <Alert01Icon />
+                                                    </div>
+                                                    <div className="space-y-1">
+                                                        <AlertDialogTitle className="text-base">{t('deposits:dialog.cancel.title')}</AlertDialogTitle>
+                                                        <AlertDialogDescription className="text-sm">
+                                                            {toHTML(
+                                                                t('deposits:dialog.cancel.description', {
+                                                                    item: t('common:labels.deposit'),
+                                                                    value: row.original.id,
+                                                                }),
+                                                            )}
+                                                        </AlertDialogDescription>
+                                                    </div>
+                                                </div>
+                                            </AlertDialogHeader>
+                                            <AlertDialogFooter className="mt-4">
+                                                <AlertDialogCancel>{t('deposits:dialog.cancel.cancel-button')}</AlertDialogCancel>
+                                                <AlertDialogAction onClick={() => handleSwitch(row.original.id, 'status', 'canceled')}>
+                                                    {t('deposits:dialog.cancel.confirm-button')}
+                                                </AlertDialogAction>
+                                            </AlertDialogFooter>
+                                        </AlertDialogContent>
+                                    </AlertDialog>
                                     <TooltipContent
                                         className="bg-red-500 hover:bg-red-500/90"
                                         arrowClassName="bg-red-500 fill-red-500 z-50 size-2.5 translate-y-[calc(-50%_-_2px)] rotate-45 rounded-[2px]"
                                     >
-                                        <p>Batalkan Deposit</p>
+                                        <p>{t('common:labels.cancel')}</p>
                                     </TooltipContent>
                                 </Tooltip>
-                            ) : (
-                                ''
                             )}
-                            <Tooltip>
-                                <AlertDialog>
-                                    <AlertDialogTrigger asChild>
-                                        <TooltipTrigger asChild>
-                                            <Button size="icon" variant="destructive" className="size-6">
-                                                <CancelCircleHalfDotIcon className="h-4 w-4" />
-                                            </Button>
-                                        </TooltipTrigger>
-                                    </AlertDialogTrigger>
-                                    <AlertDialogContent isBlur>
-                                        <AlertDialogHeader className="text-left">
-                                            <div className="flex items-start gap-3">
-                                                <div className="mt-0.5 rounded-md bg-amber-100 p-1.5 text-amber-700 ring-1 ring-amber-200 dark:bg-amber-900/20 dark:text-amber-400 dark:ring-amber-900/40">
-                                                    <Alert01Icon />
-                                                </div>
-                                                <div className="space-y-1">
-                                                    <AlertDialogTitle className="text-base">{t('deposits:dialog.cancel.title')}</AlertDialogTitle>
-                                                    <AlertDialogDescription className="text-sm">
-                                                        {toHTML(
-                                                            t('deposits:dialog.cancel.description', {
-                                                                item: t('common:labels.deposit'),
-                                                                value: row.original.id,
-                                                            }),
-                                                        )}
-                                                    </AlertDialogDescription>
-                                                </div>
-                                            </div>
-                                        </AlertDialogHeader>
-                                        <AlertDialogFooter className="mt-4">
-                                            <AlertDialogCancel>{t('deposits:dialog.cancel.cancel-button')}</AlertDialogCancel>
-                                            <AlertDialogAction onClick={() => handleSwitch(row.original.id, 'status', 'canceled')}>
-                                                {t('deposits:dialog.cancel.confirm-button')}
-                                            </AlertDialogAction>
-                                        </AlertDialogFooter>
-                                    </AlertDialogContent>
-                                </AlertDialog>
-                                <TooltipContent
-                                    className="bg-red-500 hover:bg-red-500/90"
-                                    arrowClassName="bg-red-500 fill-red-500 z-50 size-2.5 translate-y-[calc(-50%_-_2px)] rotate-45 rounded-[2px]"
-                                >
-                                    <p>{t('common:labels.cancel')}</p>
-                                </TooltipContent>
-                            </Tooltip>
                         </TooltipProvider>
                     </div>
                 ),
