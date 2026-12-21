@@ -762,27 +762,66 @@ class V2Controller extends Controller
             ], 400, [], JSON_PRETTY_PRINT);
         }
         $checkUser = $user = User::whereJsonContains('api->api_key', $request->input('key'))->first();
-        $checkOrder = $target = Order::where('user_id', $user->id)->where('id', $request->input('order'))->first();
-        if (!$target) {
+        if (!$user) {
             return response()->json([
-                'error' => 'Pesanan tidak ditemukan.'
-            ], 422, [], JSON_PRETTY_PRINT);
+                'error' => 'Invalid API Key'
+            ], 401, [], JSON_PRETTY_PRINT);
+        }
+
+        // Format SMM API v2 memakai `orders` (comma-separated), tetapi klien
+        // lama masih mengirim `order` (single) — dukung keduanya.
+        $rawOrderRefs = $request->input('orders');
+        if ($rawOrderRefs === null || trim((string) $rawOrderRefs) === '') {
+            $rawOrderRefs = $request->input('order');
+        }
+        $orderRefIDs = array_values(array_unique(array_filter(
+            array_map('trim', explode(',', str_replace(' ', '', (string) $rawOrderRefs))),
+            function ($ref) {
+                return $ref !== '';
+            }
+        )));
+        if (empty($orderRefIDs) || count($orderRefIDs) > 100) {
+            return response()->json([
+                'error' => 'Incorrect Request'
+            ], 400, [], JSON_PRETTY_PRINT);
+        }
+
+        $results = [];
+        foreach ($orderRefIDs as $orderRef) {
+            // Error pada satu pesanan tidak menghentikan pesanan berikutnya.
+            $results[] = $this->cancelSingleOrder($request, $user, $orderRef);
+        }
+
+        return response()->json(array_values($results), 200, [], JSON_PRETTY_PRINT);
+    }
+
+    private function cancelSingleOrder(Request $request, User $user, string $orderRef): array
+    {
+        $orderRefResponse = ctype_digit($orderRef) ? (int) $orderRef : $orderRef;
+        $target = Order::where('user_id', $user->id)->where('id', $orderRef)->first();
+        if (!$target) {
+            return [
+                'order' => $orderRefResponse,
+                'cancel' => ['error' => 'Incorrect order ID'],
+            ];
         }
         // Tidak ada jendela tunggu 1 jam — pembatalan bisa langsung diajukan
         // selama status order belum terminal.
         if (!in_array($target->status, ['pending', 'processing', 'in_progress'])) {
-            return response()->json([
-                'error' => 'Pesanan tidak dapat dibatalkan.'
-            ], 422, [], JSON_PRETTY_PRINT);
+            return [
+                'order' => (int) $target->id,
+                'cancel' => ['error' => 'Pesanan tidak dapat dibatalkan.'],
+            ];
         }
         $checkOrderCancelExists = $orderCancelExists = OrderCancel::where([
             'user_id' => $user->id,
             'order_id' => $target->id
         ])->latest()->first();
         if ($checkOrderCancelExists) {
-            return response()->json([
-                'error' => 'Permintaan pembatalan untuk pesanan ini sudah dibuat.'
-            ], 422, [], JSON_PRETTY_PRINT);
+            return [
+                'order' => (int) $target->id,
+                'cancel' => ['error' => 'Permintaan pembatalan untuk pesanan ini sudah dibuat.'],
+            ];
         }
         $credentials = [
             'user_id'             => $user->id,
@@ -794,74 +833,48 @@ class V2Controller extends Controller
         $service = $target->service;
         $serviceProvider = optional($service)->serviceProvider;
         $cancelConfig = optional(optional($serviceProvider)->serviceProviderConfiguration)->order_cancel_create_configuration;
-        if (
+        if (!(
             $service && $service->is_cancel_support &&
             $serviceProvider && $serviceProvider->type === 'auto' && $serviceProvider->is_cancel_support &&
             $cancelConfig && $cancelConfig->method && $cancelConfig->endpoint
-        ) {
-            $orderCancelResponse = false;
-            try {
-                $serviceProviderConfig = optional($target->service->serviceProvider->serviceProviderConfiguration->order_cancel_create_configuration);
-                $formData = collect($serviceProviderConfig->params)->mapWithKeys(function ($param) use ($target, $credentials) {
-                    if ($param->type === 'custom') {
-                        return [$param->key => $param->value];
-                    }
-                    if ($param->type === 'default_parameter') {
-                        return [
-                            $param->key => collect($target->service->serviceProvider->default_parameters)
-                                ->pluck('value', 'key')
-                                ->get($param->key)
-                        ];
-                    }
-                    if (!in_array($param->type, ['custom', 'default_parameter'])) {
-                        return [$param->key => strtr($param->type, [
-                            'order_id'          => $target->service_provider_order_id,
-                        ])];
-                    }
-                    return [];
-                })->toArray();
-                $response = Http::withoutVerifying()->send($serviceProviderConfig->method, $serviceProviderConfig->endpoint, [
-                    'form_params' => $formData
-                ]);
-                if ($response->ok() == true) {
-                    if ($serviceProviderOrderCancelID = ProviderResponseParser::extract($response->object(), $serviceProviderConfig->parse_response->order_cancel_id ?? null)) {
-                        $orderCancelResponse = true;
-                        $credentials['service_provider_order_cancel_id'] = $serviceProviderOrderCancelID;
-                        $credentials['service_provider_order_cancel_log'] = $response->json();
-                    }
-                } else {
-                    $insertServiceProviderResponse = ServiceProviderResponse::create([
-                        'type'                => 'order_cancel_create',
-                        'status'              => 'fail',
-                        'user_id'             => $credentials['user_id'],
-                        'order_id'            => $target->id,
-                        'service_id'          => $target->service->id,
-                        'service_provider_id' => $target->service->service_provider_id,
-                        'logs'                => $response->json(),
-                    ]);
-                    return response()->json([
-                        'error' => 'Pesanan tidak dapat dibatalkan, silahkan coba lagi dalam beberapa saat.'
-                    ], 422, [], JSON_PRETTY_PRINT);
+        )) {
+            return [
+                'order' => (int) $target->id,
+                'cancel' => ['error' => 'Pesanan tidak dapat dibatalkan.'],
+            ];
+        }
+
+        $orderCancelResponse = false;
+        try {
+            $serviceProviderConfig = optional($target->service->serviceProvider->serviceProviderConfiguration->order_cancel_create_configuration);
+            $formData = collect($serviceProviderConfig->params)->mapWithKeys(function ($param) use ($target, $credentials) {
+                if ($param->type === 'custom') {
+                    return [$param->key => $param->value];
                 }
-            } catch (Exception $error) {
-                try {
-                    ServiceProviderResponse::create([
-                        'type'                => 'order_cancel_create',
-                        'status'              => 'fail',
-                        'user_id'             => $credentials['user_id'],
-                        'order_id'            => $target->id,
-                        'service_id'          => $target->service->id,
-                        'service_provider_id' => $target->service->service_provider_id,
-                        'logs'                => ['error' => $error->getMessage()],
-                    ]);
-                } catch (Exception $logError) {
-                    // Jangan timpa response 500 bila pencatatan gagal.
+                if ($param->type === 'default_parameter') {
+                    return [
+                        $param->key => collect($target->service->serviceProvider->default_parameters)
+                            ->pluck('value', 'key')
+                            ->get($param->key)
+                    ];
                 }
-                return response()->json([
-                    'error' => 'Terjadi Kesalahan.'
-                ], 500, [], JSON_PRETTY_PRINT);
-            }
-            if ($orderCancelResponse == false) {
+                if (!in_array($param->type, ['custom', 'default_parameter'])) {
+                    return [$param->key => strtr($param->type, [
+                        'order_id'          => $target->service_provider_order_id,
+                    ])];
+                }
+                return [];
+            })->toArray();
+            $response = Http::withoutVerifying()->send($serviceProviderConfig->method, $serviceProviderConfig->endpoint, [
+                'form_params' => $formData
+            ]);
+            if ($response->ok() == true) {
+                if ($serviceProviderOrderCancelID = ProviderResponseParser::extract($response->object(), $serviceProviderConfig->parse_response->order_cancel_id ?? null)) {
+                    $orderCancelResponse = true;
+                    $credentials['service_provider_order_cancel_id'] = $serviceProviderOrderCancelID;
+                    $credentials['service_provider_order_cancel_log'] = $response->json();
+                }
+            } else {
                 ServiceProviderResponse::create([
                     'type'                => 'order_cancel_create',
                     'status'              => 'fail',
@@ -871,43 +884,73 @@ class V2Controller extends Controller
                     'service_provider_id' => $target->service->service_provider_id,
                     'logs'                => $response->json(),
                 ]);
-                return response()->json([
-                    'error' => 'Pesanan tidak dapat dibatalkan, silahkan coba lagi dalam beberapa saat.'
-                ], 422, [], JSON_PRETTY_PRINT);
-            } else {
-                $insertOrderCancel = OrderCancel::create($credentials);
-                if ($insertOrderCancel == true) {
-                    $insertServiceProviderResponse = ServiceProviderResponse::create([
-                        'type'                => 'order_cancel_create',
-                        'status'              => 'success',
-                        'user_id'             => $credentials['user_id'],
-                        'order_id'            => $target->id,
-                        'order_cancel_id'     => $insertOrderCancel->id,
-                        'service_id'          => $target->service->id,
-                        'service_provider_id' => $target->service->service_provider_id,
-                        'logs'                => $response->json(),
-                    ]);
-                    $insertActivityLog = UserActivityLog::create([
-                        'user_id'     => $credentials['user_id'],
-                        'ip_address'  => $credentials['ip_address'],
-                        'user_agent'  => $credentials['user_agent'],
-                        'content_key'  => 'orders:log.cancel-successful',
-                        'content_params'  => (object) ['order_cancel_id' => $insertOrderCancel->id],
-                    ]);
-                    return response()->json([
-                        'order' => $insertOrderCancel->id
-                    ], 200, [], JSON_PRETTY_PRINT);
-                } else {
-                    return response()->json([
-                        'error' => 'Terjadi Kesalahan.'
-                    ], 500, [], JSON_PRETTY_PRINT);
-                }
+                return [
+                    'order' => (int) $target->id,
+                    'cancel' => ['error' => 'Pesanan tidak dapat dibatalkan, silahkan coba lagi dalam beberapa saat.'],
+                ];
             }
-        } else {
-            return response()->json([
-                'error' => 'Pesanan tidak dapat dibatalkan.'
-            ], 422, [], JSON_PRETTY_PRINT);
+        } catch (Exception $error) {
+            try {
+                ServiceProviderResponse::create([
+                    'type'                => 'order_cancel_create',
+                    'status'              => 'fail',
+                    'user_id'             => $credentials['user_id'],
+                    'order_id'            => $target->id,
+                    'service_id'          => $target->service->id,
+                    'service_provider_id' => $target->service->service_provider_id,
+                    'logs'                => ['error' => $error->getMessage()],
+                ]);
+            } catch (Throwable $logError) {
+                // Jangan timpa response bila pencatatan gagal.
+            }
+            return [
+                'order' => (int) $target->id,
+                'cancel' => ['error' => 'Terjadi Kesalahan.'],
+            ];
         }
+        if ($orderCancelResponse == false) {
+            ServiceProviderResponse::create([
+                'type'                => 'order_cancel_create',
+                'status'              => 'fail',
+                'user_id'             => $credentials['user_id'],
+                'order_id'            => $target->id,
+                'service_id'          => $target->service->id,
+                'service_provider_id' => $target->service->service_provider_id,
+                'logs'                => $response->json(),
+            ]);
+            return [
+                'order' => (int) $target->id,
+                'cancel' => ['error' => 'Pesanan tidak dapat dibatalkan, silahkan coba lagi dalam beberapa saat.'],
+            ];
+        }
+        $insertOrderCancel = OrderCancel::create($credentials);
+        if (!$insertOrderCancel) {
+            return [
+                'order' => (int) $target->id,
+                'cancel' => ['error' => 'Terjadi Kesalahan.'],
+            ];
+        }
+        ServiceProviderResponse::create([
+            'type'                => 'order_cancel_create',
+            'status'              => 'success',
+            'user_id'             => $credentials['user_id'],
+            'order_id'            => $target->id,
+            'order_cancel_id'     => $insertOrderCancel->id,
+            'service_id'          => $target->service->id,
+            'service_provider_id' => $target->service->service_provider_id,
+            'logs'                => $response->json(),
+        ]);
+        UserActivityLog::create([
+            'user_id'     => $credentials['user_id'],
+            'ip_address'  => $credentials['ip_address'],
+            'user_agent'  => $credentials['user_agent'],
+            'content_key'  => 'orders:log.cancel-successful',
+            'content_params'  => (object) ['order_cancel_id' => $insertOrderCancel->id],
+        ]);
+        return [
+            'order' => (int) $target->id,
+            'cancel' => (int) $insertOrderCancel->id,
+        ];
     }
 }
 
@@ -1036,10 +1079,8 @@ class OrderCancelCreateValidator
     public static function rules(Request $request): array
     {
         return [
-            'order' => [
-                'required',
-                'string',
-            ],
+            'order'  => ['nullable', 'string'],
+            'orders' => ['nullable', 'string'],
         ];
     }
 }

@@ -22,7 +22,7 @@ curl_setopt_array($curl, array(
     CURLOPT_POSTFIELDS => array(
         'key'    => '',
         'action' => 'cancel',
-        'order'  => '1'
+        'orders' => '1,2'
     ),
 ));
         
@@ -33,9 +33,26 @@ echo $response;
 `;
 
     const exampleResponseCodeString = `// ${t('api:labels.success')}
-{
-    "order": 9,
-}
+[
+    {
+        "order": 2,
+        "cancel": 1
+    }
+]
+
+// ${t('api:labels.success')} (mass)
+[
+    {
+        "order": 9,
+        "cancel": {
+            "error": "Incorrect order ID"
+        }
+    },
+    {
+        "order": 2,
+        "cancel": 1
+    }
+]
 
 // ${t('api:labels.fail')}
 {
@@ -89,12 +106,12 @@ echo $response;
                                         </td>
                                     </tr>
                                     <tr className="odd:bg-secondary">
-                                        <td className="px-4 py-2 font-medium whitespace-nowrap">order</td>
+                                        <td className="px-4 py-2 font-medium whitespace-nowrap">orders</td>
                                         <td className="px-4 py-2 whitespace-nowrap">
                                             <code className="bg-muted text-destructive rounded px-1 py-0.5">string</code>
                                         </td>
-                                        <td className="px-4 py-2 whitespace-nowrap">{t('api:fields.order-id.required')}</td>
-                                        <td className="px-4 py-2 whitespace-nowrap">{t('api:fields.order-id.description')}</td>
+                                        <td className="px-4 py-2 whitespace-nowrap">{t('api:fields.id.required')}</td>
+                                        <td className="px-4 py-2 whitespace-nowrap">{t('api:fields.id.description')}</td>
                                     </tr>
                                 </tbody>
                             </table>
