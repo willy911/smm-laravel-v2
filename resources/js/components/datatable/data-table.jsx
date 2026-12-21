@@ -9,6 +9,7 @@ import { Loading01Icon } from 'hugeicons-react';
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 import Sortable from 'sortablejs';
+import { AdminDepositDetail } from './details/admin/deposit-detail';
 import { OrderDetail as AdminOrderDetail } from './details/admin/order-detail';
 import { AdminServiceDetail } from './details/admin/service-detail';
 import { UserDetail } from './details/admin/user-detail';
@@ -220,6 +221,7 @@ export function DataTable({
                                             {route().current('admin.services.index') && <AdminServiceDetail row={row} />}
                                             {route().current('admin.users.index') && <UserDetail row={row} />}
                                             {route().current('admin.orders.index') && <AdminOrderDetail row={row} />}
+                                            {route().current('admin.deposits.index') && <AdminDepositDetail row={row} />}
                                         </div>
                                     </TableCell>
                                 </TableRow>
