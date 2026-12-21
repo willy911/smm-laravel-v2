@@ -341,10 +341,25 @@ Route::post(website_config('payment_gateway')->flazpay->prefix_callback_url, fun
 
     $flazpayCredentials = website_config('payment_gateway')->flazpay;
     $response = $request->input();
-    $uniqueCode = $response['unique_code'] ?? null;
-    $statusResponse = $response['status'] ?? null;
+    $uniqueCode = isset($response['unique_code']) && is_scalar($response['unique_code'])
+        ? trim((string) $response['unique_code'])
+        : null;
+    $statusResponse = isset($response['status']) && is_scalar($response['status'])
+        ? trim((string) $response['status'])
+        : null;
     $signature = $response['signature'] ?? null;
-    if (!$flazpayCredentials || $flazpayCredentials->merchant_id == '' || $flazpayCredentials->client_id == '' || $flazpayCredentials->client_secret == '' || !is_string($uniqueCode) || !$uniqueCode || !is_string($signature) || !$signature || !$statusResponse) {
+    if (
+        !$flazpayCredentials
+        || $flazpayCredentials->merchant_id == ''
+        || $flazpayCredentials->client_id == ''
+        || $flazpayCredentials->client_secret == ''
+        || $uniqueCode === null
+        || $uniqueCode === ''
+        || $statusResponse === null
+        || $statusResponse === ''
+        || !is_string($signature)
+        || $signature === ''
+    ) {
         return response()->json([
             'success' => false,
         ], 200, [], JSON_PRETTY_PRINT);
@@ -355,13 +370,33 @@ Route::post(website_config('payment_gateway')->flazpay->prefix_callback_url, fun
             'success' => false,
         ], 200, [], JSON_PRETTY_PRINT);
     }
+    // Kontrak resmi Flazpay mengirim status lowercase (`paid`, `failed`,
+    // `expired`). Alias lama (`Success`, `Canceled`, `Expired`) tetap
+    // didukung karena normalisasi memakai strtolower.
+    $normalizedStatus = strtolower($statusResponse);
     $status = 'pending';
-    if ($statusResponse == 'Success') $status = 'success';
-    if ($statusResponse == 'Canceled') $status = 'canceled';
-    if ($statusResponse == 'Expired') $status = 'expired';
+    if (in_array($normalizedStatus, ['paid', 'success'], true)) $status = 'success';
+    if (in_array($normalizedStatus, ['failed', 'canceled', 'cancelled', 'cancel'], true)) $status = 'canceled';
+    if (in_array($normalizedStatus, ['expired', 'expire'], true)) $status = 'expired';
+    // `unique_code` dari Flazpay bisa berupa echo request saat create (ULID
+    // yang dikirim sebagai `payment_gateway_payment_id`) atau `data.unique_code`
+    // yang disimpan sebagai `payment_gateway_payment_token`. Cocokkan keduanya,
+    // prioritaskan token.
+    $findFlazpayDeposit = function (bool $lockForUpdate) use ($uniqueCode) {
+        $query = Deposit::with('user')
+            ->where(function ($q) use ($uniqueCode) {
+                $q->where('payment_gateway_payment_token', $uniqueCode)
+                    ->orWhere('payment_gateway_payment_id', $uniqueCode);
+            })
+            ->orderByRaw('CASE WHEN payment_gateway_payment_token = ? THEN 0 ELSE 1 END', [$uniqueCode]);
+        if ($lockForUpdate) {
+            $query->lockForUpdate();
+        }
+        return $query->first();
+    };
     if ($status != 'pending') {
-        DB::transaction(function () use ($uniqueCode, $status) {
-            $deposit = Deposit::with('user')->where('payment_gateway_payment_token', $uniqueCode)->lockForUpdate()->first();
+        DB::transaction(function () use ($findFlazpayDeposit, $status) {
+            $deposit = $findFlazpayDeposit(true);
             if (!$deposit || $deposit->status != 'pending') return;
             $lockedUser = User::whereKey($deposit->user_id)->lockForUpdate()->first();
             if (!$lockedUser) return;
@@ -407,7 +442,7 @@ Route::post(website_config('payment_gateway')->flazpay->prefix_callback_url, fun
             }
         });
     }
-    $checkDeposit = Deposit::where('payment_gateway_payment_token', $uniqueCode)->first();
+    $checkDeposit = $findFlazpayDeposit(false);
     return response()->json([
         'success' => (bool) $checkDeposit,
     ], 200, [], JSON_PRETTY_PRINT);
