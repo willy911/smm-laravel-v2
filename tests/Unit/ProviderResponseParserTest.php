@@ -123,4 +123,69 @@ class ProviderResponseParserTest extends TestCase
 
         $this->assertSame(421257, ProviderResponseParser::extractFromResponse($response, 'refill'));
     }
+
+    public function test_extract_id_root_array_perfect_panel_sukses_mengembalikan_id()
+    {
+        $payload = json_decode('[{"order":80129951,"cancel":3647715}]');
+
+        $this->assertSame(3647715, ProviderResponseParser::extractId($payload, 'cancel'));
+    }
+
+    public function test_extract_id_error_object_perfect_panel_menghasilkan_null()
+    {
+        $payload = json_decode('[{"order":80129951,"cancel":{"error":"Incorrect order ID"}}]');
+
+        $this->assertNull(ProviderResponseParser::extractId($payload, 'cancel'));
+    }
+
+    public function test_extract_id_asosiatif_error_object_menghasilkan_null()
+    {
+        $this->assertNull(
+            ProviderResponseParser::extractId(
+                ['cancel' => ['error' => 'Incorrect order ID']],
+                'cancel'
+            )
+        );
+    }
+
+    public function test_extract_id_root_object_error_menghasilkan_null()
+    {
+        $payload = (object) ['cancel' => (object) ['error' => 'x']];
+
+        $this->assertNull(ProviderResponseParser::extractId($payload, 'cancel'));
+    }
+
+    public function test_extract_id_string_dengan_spasi_di_trim()
+    {
+        $this->assertSame('3647715', ProviderResponseParser::extractId(['cancel' => ' 3647715 '], 'cancel'));
+    }
+
+    public function test_extract_id_string_kosong_atau_spasi_menghasilkan_null()
+    {
+        $this->assertNull(ProviderResponseParser::extractId(['cancel' => '   '], 'cancel'));
+        $this->assertNull(ProviderResponseParser::extractId(['cancel' => ''], 'cancel'));
+    }
+
+    public function test_extract_id_bool_dan_null_menghasilkan_null()
+    {
+        $this->assertNull(ProviderResponseParser::extractId(['cancel' => true], 'cancel'));
+        $this->assertNull(ProviderResponseParser::extractId(['cancel' => null], 'cancel'));
+    }
+
+    public function test_extract_id_path_kosong_whitespace_atau_null_menghasilkan_null()
+    {
+        $payload = ['cancel' => 3647715];
+
+        $this->assertNull(ProviderResponseParser::extractId($payload, ''));
+        $this->assertNull(ProviderResponseParser::extractId($payload, '   '));
+        $this->assertNull(ProviderResponseParser::extractId($payload, null));
+    }
+
+    public function test_extract_id_root_object_mengembalikan_id()
+    {
+        $this->assertSame(
+            421257,
+            ProviderResponseParser::extractId((object) ['refill' => 421257], 'refill')
+        );
+    }
 }

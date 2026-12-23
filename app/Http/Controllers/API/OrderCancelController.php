@@ -110,7 +110,7 @@ class OrderCancelController extends Controller
                     'form_params' => $formData
                 ]);
                 if ($response->ok() == true) {
-                    if ($serviceProviderOrderCancelID = ProviderResponseParser::extract($response->object(), $serviceProviderConfig->parse_response->order_cancel_id ?? null)) {
+                    if ($serviceProviderOrderCancelID = ProviderResponseParser::extractId($response->object(), $serviceProviderConfig->parse_response->order_cancel_id ?? null)) {
                         $orderCancelResponse = true;
                         $credentials['service_provider_order_cancel_id'] = $serviceProviderOrderCancelID;
                         $credentials['service_provider_order_cancel_log'] = $response->json();

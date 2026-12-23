@@ -73,6 +73,35 @@ class ProviderResponseParser
     }
 
     /**
+     * Ambil ID (cancel/refill) yang aman disimpan ke kolom string.
+     *
+     * Provider Perfect Panel v2 dapat membalas HTTP 200 dengan objek error
+     * per-pesanan, mis. `[{"order":1,"cancel":{"error":"Incorrect order ID"}}]`.
+     * `extract()` akan mengembalikan objek tersebut; nilai non-skalar BUKAN ID
+     * sehingga harus dianggap tidak ada (null) agar pemanggil masuk jalur gagal,
+     * bukan menyisipkan objek ke kolom varchar (PDO: Object of class stdClass
+     * could not be converted to string).
+     *
+     * @return int|string|null
+     */
+    public static function extractId(mixed $payload, ?string $path): int|string|null
+    {
+        $value = static::extract($payload, $path);
+
+        if (is_int($value)) {
+            return $value;
+        }
+
+        if (is_string($value)) {
+            $value = trim($value);
+
+            return $value === '' ? null : $value;
+        }
+
+        return null;
+    }
+
+    /**
      * Ambil nilai dari respons HTTP Laravel menggunakan object()-nya.
      */
     public static function extractFromResponse(Response $response, ?string $path): mixed

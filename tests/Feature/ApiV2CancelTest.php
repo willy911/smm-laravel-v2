@@ -592,6 +592,33 @@ class ApiV2CancelTest extends TestCase
         $this->assertSame(0, OrderCancel::count());
     }
 
+    public function test_provider_200_dengan_cancel_error_object_sebagai_id_menghasilkan_error_per_pesanan_dan_mencatat_fail(): void
+    {
+        Http::fake([
+            'https://provider.test/api/v2' => Http::response('[{"order":80502,"cancel":{"error":"Incorrect order ID"}}]', 200),
+        ]);
+
+        $response = $this->postCancel(['orders' => '102']);
+
+        $response->assertStatus(200);
+        $body = $this->decode($response);
+
+        $this->assertTrue(array_is_list($body));
+        $this->assertSame(102, $body[0]['order']);
+        $this->assertSame(
+            ['error' => 'Pesanan tidak dapat dibatalkan, silahkan coba lagi dalam beberapa saat.'],
+            $body[0]['cancel']
+        );
+
+        $spr = DB::table('service_provider_responses')
+            ->where('type', 'order_cancel_create')
+            ->where('order_id', 102)
+            ->first();
+        $this->assertNotNull($spr);
+        $this->assertSame('fail', $spr->status);
+        $this->assertSame(0, OrderCancel::count());
+    }
+
     public function test_orders_kosong_atau_tidak_dikirim_menghasilkan_400_incorrect_request(): void
     {
         $response = $this->postCancel([]);

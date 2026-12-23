@@ -166,7 +166,7 @@ class CancelController extends Controller
             if ($response->ok() == true) {
                 $order->updated_at = now();
                 $order->save();
-                $serviceProviderOrderCancelID = ProviderResponseParser::extract($response->object(), $order->service->serviceProvider->serviceProviderConfiguration->order_cancel_create_configuration->parse_response->order_cancel_id ?? null);
+                $serviceProviderOrderCancelID = ProviderResponseParser::extractId($response->object(), $order->service->serviceProvider->serviceProviderConfiguration->order_cancel_create_configuration->parse_response->order_cancel_id ?? null);
                 $credentials['service_provider_order_cancel_id'] = $serviceProviderOrderCancelID;
                 $credentials['service_provider_order_cancel_log'] = $response->json();
                 if ($serviceProviderOrderCancelID) {

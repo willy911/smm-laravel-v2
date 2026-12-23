@@ -240,7 +240,7 @@ class RefillController extends Controller
             if ($response->ok() == true) {
                 $order->updated_at = now();
                 $order->save();
-                if ($serviceProviderOrderRefillID = ProviderResponseParser::extract($response->object(), $order->service->serviceProvider->serviceProviderConfiguration->order_refill_create_configuration->parse_response->order_refill_id ?? null)) {
+                if ($serviceProviderOrderRefillID = ProviderResponseParser::extractId($response->object(), $order->service->serviceProvider->serviceProviderConfiguration->order_refill_create_configuration->parse_response->order_refill_id ?? null)) {
                     $credentials['service_provider_order_refill_id'] = $serviceProviderOrderRefillID;
                     $credentials['service_provider_order_refill_log'] = $response->json();
                 }
